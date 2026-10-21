@@ -15,3 +15,5 @@ TODO: stuff outside our project needed for this
 
 ## How to run
 TODO: run instructions
+
+Benchmark harness: see [bench/README.md](bench/README.md).

@@ -1,0 +1,42 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..963202a 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -715,6 +715,28 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    def select(
++        self,
++        fields: list[str],
++        cond: Optional[QueryLike] = None,
++    ) -> list[dict]:
++        """
++        Project documents onto a list of (dotted) field names.
++
++        :param fields: the field names to select
++        :param cond: an optional condition documents must match
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++        docs = sorted(docs, key=lambda d: d.doc_id)
++
++        rows = []
++        for doc in docs:
++            flat = flatten(doc)
++            rows.append({f: flat[f] for f in fields if f in flat})
++
++        return rows
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.

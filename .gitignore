@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+bench/testbed/
+bench/runs/
+*.pyc
+.DS_Store
+bench/.env

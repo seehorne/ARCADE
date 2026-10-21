@@ -1,0 +1,16 @@
+{
+  "name": "tinydb_diamond",
+  "repo": "https://github.com/msiemens/tinydb.git",
+  "base_commit": "edff96a",
+  "description": "Diamond DAG: A -> {B, C} -> D. Every downstream hidden test imports code only its upstream task adds.",
+  "tasks": {
+    "A": {"dir": "A_flatten",  "deps": [],
+          "oracle_setup": []},
+    "B": {"dir": "B_select",   "deps": ["A"],
+          "oracle_setup": ["A_flatten/oracle.patch"]},
+    "C": {"dir": "C_distinct", "deps": ["A"],
+          "oracle_setup": ["A_flatten/oracle.patch"]},
+    "D": {"dir": "D_summary",  "deps": ["B", "C"],
+          "oracle_setup": ["A_flatten/oracle.patch", "B_select/oracle.patch", "D_summary/merge_BC.patch"]}
+  }
+}

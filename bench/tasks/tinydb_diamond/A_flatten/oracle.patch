@@ -1,0 +1,35 @@
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..0acf1cb 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'flatten', 'freeze', 'with_typehint')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,21 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: abc.Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single dict with ``sep``-joined keys.
++    """
++    out: dict = {}
++
++    def _walk(prefix: str, value: abc.Mapping) -> None:
++        for k, v in value.items():
++            key = f'{prefix}{sep}{k}' if prefix else str(k)
++            if isinstance(v, abc.Mapping) and v:
++                _walk(key, v)
++            else:
++                out[key] = v
++
++    _walk('', doc)
++    return out

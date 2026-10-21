@@ -1,0 +1,30 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 9b15f2b..9a17ab7 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -761,6 +761,25 @@ class Table:
+ 
+         return values
+ 
++    def summary(self) -> dict:
++        """
++        Summarize the table: document count plus per-field presence and
++        distinct-value counts.
++        """
++
++        fields = sorted({f for doc in self.all() for f in flatten(doc)})
++
++        return {
++            'count': len(self),
++            'fields': {
++                f: {
++                    'present': sum(1 for row in self.select([f]) if row),
++                    'distinct': len(self.distinct(f)),
++                }
++                for f in fields
++            },
++        }
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.

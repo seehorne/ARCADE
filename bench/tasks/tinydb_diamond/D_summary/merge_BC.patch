@@ -1,0 +1,44 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 963202a..9b15f2b 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache, flatten
++from .utils import LRUCache, flatten, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -737,6 +737,30 @@ class Table:
+ 
+         return rows
+ 
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a (dotted) field, in order of first occurrence.
++
++        :param field: the field name
++        :param cond: an optional condition documents must match
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++        docs = sorted(docs, key=lambda d: d.doc_id)
++
++        seen = set()
++        values = []
++        for doc in docs:
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++            key = freeze(flat[field])
++            if key not in seen:
++                seen.add(key)
++                values.append(flat[field])
++
++        return values
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
