@@ -2,7 +2,7 @@
 
 This harness runs coding agents on a repo with a known task dependency DAG, grades each task against a hidden test, and logs tokens, wall time, cost, and pass/fail to JSON. The checkpointing system and the baselines (isolated worktrees, shared directory) all plug into it, so they are measured the same way.
 
-**Status:** single-agent runs work (step 3 of the plan). Multi-agent baselines and fault injection come next.
+**TODOs:** single-agent runs work (step 3 of the plan). Multi-agent baselines and fault injection come next.
 
 ## Quick start
 
@@ -27,23 +27,9 @@ A run prints one summary line, like this (numbers are illustrative):
 -> .../bench/runs/20261021-150209-single-A-1976d7/result.json
 ```
 
-## API keys
-
-You need a pay-per-token **API key**. A chat subscription will not work: Claude Pro/Max, your Claude Code login, ChatGPT Plus, and Codex sign-ins are not API keys.
-
-| Provider | Where to get a key | Put in `bench/.env` | Model flag |
-|---|---|---|---|
-| Anthropic | console.anthropic.com → Settings → API Keys | `ANTHROPIC_API_KEY=sk-ant-...` | default (`anthropic/claude-opus-5-5`), or `--model anthropic/claude-sonnet-5-5` |
-| OpenAI | platform.openai.com → API keys | `OPENAI_API_KEY=sk-...` | `--model openai/gpt-5.5` |
-
-- `bench/.env` is gitignored, so never commit a key. A variable already exported in your shell takes precedence over the file.
-- Model calls go through litellm, so any litellm model string works with `--model`.
-- **Use the same model for every condition you compare.** Otherwise differences between models get mixed into the results.
-- Setting a spending limit on the key is a good idea. Each run is capped at 50 steps and $3 by default (`--step-limit`, `--cost-limit`).
-
 ## The task set: `tinydb_diamond`
 
-The testbed is [TinyDB](https://github.com/msiemens/tinydb) at commit `edff96a`. It is pure Python, and its 228 tests run in under a second. A slow environment would hide the effects we want to measure, so this testbed keeps any failures attributable to the agents.
+The testbed is [TinyDB](https://github.com/msiemens/tinydb). It is pure Python, and its 228 tests run in under a second. A slow environment would hide the effects we want to measure, so this testbed keeps any failures attributable to the agents.
 
 There are four hand-written tasks in a diamond DAG:
 
@@ -107,28 +93,4 @@ r = run_single('B', model_name='scripted-oracle', model=oracle_model(ts.tasks['B
 print(r['pass'])"                        # True: a scripted agent applies the oracle through the real loop
 ```
 
-## Layout
 
-```
-bench/
-├── README.md
-├── setup_testbed.sh        # venv + deps + TinyDB clone at edff96a
-├── requirements.txt
-├── .env.example            # copy to .env and add your key
-├── validate_tasks.py       # task-set sanity check
-├── arcade_bench/
-│   ├── tasks.py            # DAG loading, worktrees, grading
-│   ├── agent.py            # mini-swe-agent + per-step instrumentation; step_hooks for fault injection/checkpoints
-│   ├── run_single.py       # one agent, one task -> result.json
-│   └── scripted.py         # no-LLM agents (oracle) for testing
-├── tasks/tinydb_diamond/   # dag.json + one directory per task
-├── testbed/                # (gitignored) TinyDB clone
-└── runs/                   # (gitignored) run outputs
-```
-
-## Troubleshooting
-
-- **A run seems stuck at the first step.** On a transient error such as a rate limit or network failure, mini-swe-agent retries up to 10 times with backoff of up to 60 seconds. To see errors immediately, run with `MSWEA_MODEL_RETRY_STOP_AFTER_ATTEMPT=1`. Errors appear in `result.json` under `error`.
-- **`exit=AuthenticationError`.** The key is missing or wrong. Check `bench/.env` and make sure it matches the provider in `--model`.
-- **`ModuleNotFoundError: No module named 'mcp'`.** litellm needs this package whenever tools are used but does not declare it as a dependency. Re-run `bench/setup_testbed.sh`, or run `.venv/bin/pip install mcp`.
-- **Leftover worktrees after a crash.** Run `git -C bench/testbed/tinydb worktree prune`, or just re-run `setup_testbed.sh`.
