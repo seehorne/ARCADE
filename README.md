@@ -7,6 +7,10 @@ Ruiqi Chen [(ruiqich)](mailto:ruiqich@umich.edu), Michela Marchini [(mchini)](ma
 ## Overview
 TODO: overview of project
 
+The Part 2 agent manager/controller is implemented in the benchmark harness.
+Its architecture, Part 1 event contract, task-transfer protocol, and Part 3
+snapshot contract are documented in [bench/MANAGER.md](bench/MANAGER.md).
+
 ## Setup Instructions
 TODO: how to set up
 
