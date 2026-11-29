@@ -14,6 +14,9 @@ The Part 1 tracker wraps each agent in parallel runs. It logs state changes
 and complexity metrics to `agents/<task>/states.jsonl`, and feeds them to the manager.
 See [TRACKER.md](TRACKER.md).
 
+Part 3 (versioned publish/pull, dependency-aware rollback, crash recovery) adds an `arcade`
+mode next to the two baselines. See [RECOVERY.md](RECOVERY.md).
+
 ## Quick start
 
 Requires Python 3.10+ and git. Run these from the repo root.
