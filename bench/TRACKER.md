@@ -1,83 +1,59 @@
-# Part 1: individual agent tracking
+# Part 1: agent tracker
 
-Agent tracking = **wrapper + log**. `arcade_bench/tracker.py` wraps each agent,
-detects state changes, and on every change writes an `end` entry for the old state
-and a `start` entry for the new one. Entries go to the agent's own log
-(`agents/<task>/states.jsonl`) and to the Part 2 manager (`AgentManager.ingest`),
-using the event contract in [MANAGER.md](MANAGER.md).
+`arcade_bench/tracker.py` wraps each agent and logs every **state change** as two
+entries: `end` for the old state and `start` for the new one. Entries go to
+`agents/<task>/states.jsonl` and to the Part 2 manager (`AgentManager.ingest`),
+using the event format in [MANAGER.md](MANAGER.md).
 
-```text
-mini-swe-agent step ──on_step──┐
-                               v
-env.execute(cmd) ──> AgentTracker ──StateEvent──> AgentManager (Part 2) ──> snapshot.json (Part 3)
-                       |    ^
-                       |    └── WorkspaceObserver (per-file line deltas, one per directory)
-                       └──> agents/<task>/states.jsonl
-```
+## Log entries
 
-## States and log entries
-
-| State | Start entry | End entry |
+| State | Start | End |
 |---|---|---|
-| `working_codebase` | timestamp, triggering command | per-file `added`/`deleted` lines (`details.files`), `attribution` |
-| `waiting_agent` | timestamp, `waiting_on_agent`, reason | elapsed seconds |
-| `waiting_io` | timestamp, `resource` (pytest, pip, sleep, ...) | elapsed seconds |
-| `done` | timestamp, `exit_status`, `error` | none (terminal) |
-| `working_non_codebase` | timestamp, command | elapsed seconds |
+| `working_codebase` | command | lines added/deleted per file |
+| `waiting_agent` | agent waited on | elapsed time |
+| `waiting_io` | resource (pytest, pip, ...) | elapsed time |
+| `working_non_codebase` | command | elapsed time |
+| `done` | exit status, error | — |
 
-Every end entry also has `commands` (commands in the interval) and `tokens`
-(tokens, cost, and model calls spent in the interval). Every entry has cumulative
-`details.metrics`, which the manager keeps as the latest values in its snapshot.
+Every entry has a timestamp and cumulative `metrics`. End entries also include the
+tokens spent in that state.
+
+## Metrics
+
+| Group | Keys |
+|---|---|
+| Tokens/cost | `tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_creation`, `tokens_total`, `cost_usd` |
+| Progress | `model_calls`, `commands`, `failed_commands` |
+| Code size | `files_touched`, `lines_added`, `lines_deleted` |
+| Complexity | `code_complexity_touched`, `code_complexity_delta` (AST complexity of touched `.py` files) |
+| Dependency graph | `dag_upstream_tasks`, `dag_downstream_tasks`, `dag_direct_dependents` |
+
+Part 1 reports these values. Part 3 decides how to weight them for recovery.
 
 ## How states are detected
 
-- **Commands** are classified before they run (`classify_command`). Anything that
-  may write files is `working_codebase`. Test, install, network, and sleep commands
-  are `waiting_io`. Shell builtins such as `echo` and `which`, and `cd` outside the
-  repo, are `working_non_codebase`. Read-only repo inspection counts as codebase work.
-- **Observed file changes win.** If a command classified as I/O or non-codebase
-  changed repo files, the tracker switches to `working_codebase` and counts
-  `reclassified_commands`.
-- **Waiting on another agent** is explicit: `with tracker.waiting_on_agent("A"): ...`.
-  Part 2 also reclassifies any wait as a `dependency` wait when the DAG says an
-  upstream task is unfinished.
-- **Time attribution:** a model step's thinking time and tokens belong to the state
-  of the command that the step produced. The transition is back-dated to the start of the step.
-- Consecutive commands in the same state produce no events. Only changes are logged.
+- **From command text.** File-writing commands count as codebase work, as do
+  read-only commands like `grep`. Tests, installs, network calls, and `sleep` are
+  I/O. `echo`, `which`, and `cd` outside the repo are non-codebase work.
+- **Observed file changes override the guess.** If a command changed files, it
+  counts as codebase work.
+- **Waiting on an agent is explicit:** `with tracker.waiting_on_agent("A"): ...`.
+  The manager also flags any wait on an unfinished upstream task.
+- **A model step's time and tokens** go to the state of the command it produced.
 
-## Metrics (`details.metrics`)
+## Shared workspace
 
-| Group | Keys | Use |
-|---|---|---|
-| Progress | `model_calls`, `commands`, `failed_commands` | How far along the agent is |
-| Tokens/cost | `tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_creation`, `tokens_total`, `cost_usd` | Work that would be lost if the agent crashed now |
-| Code size | `files_touched`, `lines_added`, `lines_deleted` | How much the agent has changed |
-| Code complexity | `code_complexity_touched`, `code_complexity_delta` | McCabe-style AST complexity of touched `.py` files, and change from baseline |
-| DAG position | `dag_upstream_tasks`, `dag_downstream_tasks`, `dag_direct_dependents` | Static priority signal: how many tasks a failure blocks |
+Each line change is counted once, for the command that first sees it. If
+another agent's command overlapped, the entry is marked `attribution: "ambiguous"`.
 
-Part 1 only reports these. Part 3 decides how to weight them.
+## Limitations
 
-## Shared-workspace attribution
+- State detection is heuristic; pass `classifier=` to replace it.
+- An agent that raises an error still logs `done`, with `error` set.
+- `run_single` is not tracked yet.
 
-Each directory has one `WorkspaceObserver`. Every line change is reported once,
-to the first command that finishes after the change. If another agent's command
-was running during that window, the interval is marked `attribution: "ambiguous"`
-instead of `"exclusive"`. In isolated mode, attribution is always exclusive.
-Complexity is measured per file, so in shared mode it also includes other agents'
-edits to the same file.
-
-## Known limits
-
-- Classification uses heuristics over shell text. `classifier=` accepts a replacement.
-- A crash mid-command leaves the pre-classified state open. Part 2 shows it as
-  the active state with growing `current_state_elapsed_seconds`.
-- `run_parallel` still emits `done` when `agent.run` raises (with `error` set), so
-  Part 2 grading continues. Part 3 may prefer to treat errored agents as crashed.
-- `run_single` is not wrapped yet.
-
-## Tests
+## Test
 
 ```bash
-cd bench
-../.venv/bin/python -m pytest -q test_tracker.py test_manager.py test_parallel.py
+cd bench && ../.venv/bin/python -m pytest -q test_tracker.py test_manager.py test_parallel.py
 ```
