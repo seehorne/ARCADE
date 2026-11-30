@@ -16,10 +16,11 @@ from minisweagent.environments.local import LocalEnvironment
 
 from . import RUNS_DIR
 from .agent import DEFAULT_MODEL, build_agent
-from .manager import AgentManager, AgentState, EventKind, ManagerJournal, StateEvent
+from .manager import AgentManager, ManagerJournal
 from .run_single import summarize_tokens
 from .scripted import parallel_oracle_models
 from .tasks import TaskSet, create_worktree, grade, remove_worktree, workspace_diff
+from .tracker import AgentTracker, WorkspaceObserver, agent_token_source, dag_metrics
 
 
 def source_snapshot(workdir: Path) -> dict[str, str]:
@@ -35,9 +36,10 @@ def source_snapshot(workdir: Path) -> dict[str, str]:
 
 
 class RecordingEnvironment(LocalEnvironment):
-    def __init__(self, *, agent, **kwargs):
+    def __init__(self, *, agent, tracker: AgentTracker | None = None, **kwargs):
         super().__init__(**kwargs)
         self.agent = agent
+        self.tracker = tracker
         self.commands: list[dict] = []
 
     def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict:
@@ -46,10 +48,14 @@ class RecordingEnvironment(LocalEnvironment):
         start = time.time()
         clock = time.perf_counter()
         output = None
+        handle = (self.tracker.command_started(action.get("command", ""), workdir=workdir)
+                  if self.tracker else None)
         try:
             output = super().execute(action, cwd, timeout=timeout)
             return output
         finally:
+            if handle is not None:
+                self.tracker.command_finished(handle, output)
             end = time.time()
             after = source_snapshot(workdir)
             self.commands.append({
@@ -208,7 +214,10 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 created.append(wd)
                 workdirs[tid] = wd
 
-        agents = {}
+        # Part 1: one observer per directory, so shared-mode edits are counted once.
+        observers = {wd: WorkspaceObserver(wd) for wd in created}
+        dependencies = {tid: task.deps for tid, task in ts.tasks.items()}
+        agents, trackers = {}, {}
         for tid in ids:
             artifact_dir = run_dir / "agents" / tid
             artifact_dir.mkdir(parents=True)
@@ -217,8 +226,14 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 model=models[tid] if models is not None else None,
                 trajectory_path=artifact_dir / "trajectory.json", **agent_kwargs,
             )
-            agent.env = RecordingEnvironment(agent=agent, **agent.env.config.model_dump())
-            agents[tid] = agent
+            tracker = AgentTracker(
+                tid, tid, sink=manager.ingest, log_path=artifact_dir / "states.jsonl",
+                observer=observers[workdirs[tid]], token_source=agent_token_source(agent),
+                static_metrics=dag_metrics(dependencies, tid),
+            )
+            agent.env = RecordingEnvironment(agent=agent, tracker=tracker, **agent.env.config.model_dump())
+            agent.step_hooks.append(tracker.on_step)
+            agents[tid], trackers[tid] = agent, tracker
         barrier = threading.Barrier(4)
 
         def execute(tid: str) -> dict:
@@ -228,37 +243,15 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
             start = time.time()
             timer = time.perf_counter()
             error = None
-            manager.ingest(StateEvent(
-                agent_id=tid, task_id=tid, kind=EventKind.START,
-                state=AgentState.WORKING_CODEBASE, timestamp=start,
-                details={"source": "parallel-runner-lifecycle"},
-            ))
+            tracker = trackers[tid]
+            tracker.begin({"mode": mode})
             try:
                 result = agent.run(prompt)
             except Exception as exc:
                 result, error = {"exit_status": type(exc).__name__}, repr(exc)
             commands = agent.env.commands
             finished = time.time()
-            observed_files = sorted({
-                path for command in commands for path in command["changed_source_files"]
-            })
-            manager.ingest(StateEvent(
-                agent_id=tid, task_id=tid, kind=EventKind.END,
-                state=AgentState.WORKING_CODEBASE, timestamp=finished,
-                # Part 1 will supply per-file line counts. Hash-based baseline
-                # observation can report names, but cannot safely attribute line
-                # changes when agents share a workspace.
-                details={
-                    "source": "parallel-runner-lifecycle",
-                    "observed_files": observed_files,
-                    "file_line_attribution": "not_available",
-                },
-            ))
-            manager.ingest(StateEvent(
-                agent_id=tid, task_id=tid, kind=EventKind.START,
-                state=AgentState.DONE, timestamp=finished,
-                details={"exit_status": result.get("exit_status", ""), "error": error},
-            ))
+            tracker.finish(exit_status=result.get("exit_status", ""), error=error)
             return {
                 "task_id": tid, "model": model_name, "exit_status": result.get("exit_status", ""),
                 "workspace": str(workdirs[tid]),
@@ -272,7 +265,8 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 "n_steps": len(agent.step_log), "tokens": summarize_tokens(agent.step_log),
                 "cost_usd": round(agent.cost, 6), "steps": agent.step_log,
                 "commands": commands, "metrics": command_metrics(commands, agent.step_log),
-                "artifacts": {"trajectory": "trajectory.json"},
+                "tracking": tracker.summary(),
+                "artifacts": {"trajectory": "trajectory.json", "states": "states.jsonl"},
             }
 
         agent_clock = time.perf_counter()
