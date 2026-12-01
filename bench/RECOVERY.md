@@ -11,8 +11,10 @@ forward, and everyone else keeps their work.
 
 An agent that throws an exception (an API error or a harness bug) is restored to its latest checkpoint and continues.
 
-Everything lives in `bench/arcade_bench/recovery/` and `bench/recovery_tests/`. Existing files change in only two
-places: one line in `requirements.txt` (`hypothesis`, for the planner's property tests) and a pointer in `README.md`.
+Everything lives in `bench/arcade_bench/recovery/` and `bench/recovery_tests/`. The branch sits on top of
+`part-1`, so the arcade mode uses Marilyn's Part 1 tracker exactly as `run_parallel` does. Existing files change in
+only two places: one line in `requirements.txt` (`hypothesis`, for the planner's property tests) and a pointer in
+`README.md`. `tracker.py`, `manager.py` and `run_parallel.py` are untouched.
 
 ## Quick start
 
@@ -26,12 +28,12 @@ Run these from `bench/`, after `bench/setup_testbed.sh`.
 # Live run with the same model and limits as the baselines (needs an API key; not tried yet)
 ../.venv/bin/python -m arcade_bench.recovery.run_arcade
 
-# Tests (40, about 25 s)
+# Tests (45, about 30 s; add test_tracker.py test_manager.py test_parallel.py for the whole bench)
 ../.venv/bin/python -m pytest -q recovery_tests
 ```
 
 Each run writes `bench/runs/<run_id>/` in the same layout as `run_parallel`:
-- `result.json`, `agents/*/`, `manager/` and `combined.patch`;
+- `result.json`, `agents/*/` (including Part 1's `states.jsonl`), `manager/` and `combined.patch`;
 - **`recovery/events.json`**: the full publish, pull, checkpoint and fault log, with retracted events marked;
 - **`recovery/summary.json`**: per-agent rollbacks, discarded steps and tokens, crashes, checkpoints and wait times,
   plus every recovery plan.
@@ -71,6 +73,15 @@ takes about 60 ms.
 From the manager snapshot alone, Part 3 could only redo by task: a fault in A means redoing A, B, C and D.
 `snapshot_adapter.task_level_rollback` computes that coarse set, so the two can be compared on the same run.
 
+What Part 1 records for T1:
+- The manager accepts all 50 events, and every task ends `completed`.
+- Each agent is credited only with its own edits. Only A is credited with `utils.py`; B, C and D are credited with
+  `table.py` only.
+- Code that arrived by pull or restore is reported separately, under `recovery.external_changes`. For example, D
+  pulled in 69 lines.
+- B's own `lines_added` (46) counts both of its `select` attempts, because the discarded one was real work.
+- Blocked pulls, B's hold behind A, and parked agents appear as `waiting_agent` intervals in `states.jsonl`.
+
 ## How it plugs into the harness
 
 | Integration point | What Part 3 does there |
@@ -78,7 +89,7 @@ From the manager snapshot alone, Part 3 could only redo by task: a fault in A me
 | `InstrumentedAgent.step_hooks` | Before every step, in the agent's thread:<br>• apply pending recovery (restore files, truncate the conversation, append an `ARCADE recovery:` notice);<br>• wait while held behind an upstream fix;<br>• take a step-boundary checkpoint. |
 | The agent's `env` | `ExchangeEnvironment` wraps `RecordingEnvironment` and handles `arcade-publish` and `arcade-pull <TASK>` in-process. Every other command passes through unchanged. Intercepted commands are added to `env.commands` in the same format, so `command_metrics` covers them. |
 | `agent.run` | `controller.run_agent` replaces it. After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task. The run ends once every agent is parked with nothing pending. An exception is treated as a crash and recovered, at most twice per agent. |
-| Part 2 manager | `ManagerBridge` turns controller states into Part 1-style state events: working, `waiting_agent` (blocked on a pull, held, or parked), and `done` once the run is quiescent. The manager's lifecycle rules are respected; see question 2 below. |
+| Part 1 tracker → Part 2 manager | The tracker stays the manager's only source of state events, as in `run_parallel`. `tracking.TrackerBridge` adds what only Part 3 knows, through the tracker's public interface:<br>• a blocked pull, a hold, or a parked agent becomes `tracker.waiting_on_agent(...)`;<br>• `tracker.finish()` is called only when the run is quiescent, because recovery may reopen a submitted task;<br>• files written by a pull or a restore are absorbed in an observer window of their own (`observer.begin()` / `observer.end()`), so they are not credited to the agent's next command. |
 | Manager snapshot | `ManagerView` reads `snapshot.json` (schema v1). It provides failed tasks (a fault signal), DAG descendants, a recovery order, and the task-level baseline. |
 | Grading | `HiddenTestVerifier` grades every publish with `tasks.grade` in a throwaway worktree at the version's commit, before any consumer can see it. On failure it blames the earliest failing upstream version. |
 
@@ -106,21 +117,32 @@ From the manager snapshot alone, Part 3 could only redo by task: a fault in A me
 1. **Who owns publish and pull?** For now it lives in `recovery/exchange.py`.
    - *Ellie:* should the manager record publish and pull events, or should it read Part 3's `events.json`? Either
      way, this dependency record is what makes recovery version-level instead of task-level.
-2. **`done` is terminal in the manager.** I worked around this without touching `manager.py`: a parked agent is
-   reported as `waiting_agent`, and as `done` only at the end. The alternative is a manager-side "reopen task"
-   operation.
-3. **Fault injection.**
+2. **`done` is terminal in both the manager and the tracker.** I worked around this without touching either file: a
+   parked agent is reported as `waiting_agent`, and as `done` only at the end. The alternative is a "reopen task"
+   operation in both.
+3. **Part 1 tracker** (*Marilyn*).
+   - **Absorbing foreign changes.** The bridge calls `observer.end(observer.begin())` right after a pull or a
+     restore. That works, but a named `WorkspaceObserver.absorb()` would make the intent explicit and survive
+     refactors.
+     - Without it, pulled code is credited to the consumer's next command. `test_tracking.py` shows this: one
+       read-only `cat` after a pull is counted as +19 lines.
+   - **Complexity delta.** `code_complexity_delta` compares touched files with the base commit. For a file that an
+     agent both pulled into and edited, the delta includes the pulled code's complexity. In T1, D's delta of 18
+     includes B's and C's methods.
+   - **Arcade commands.** `arcade-publish` and `arcade-pull` are handled before the tracked environment, so they are
+     not in Part 1's `commands` count. They are in the harness command list with `"arcade": true`.
+4. **Fault injection.**
    - *Marilyn:* T1 uses a scripted bug. A fault injector can plug in through `step_hooks`, which is how the crash
      test injects one, or through the verifier.
    - A TinyDB-appropriate set of faults still needs to be chosen. Dropping the separator in `flatten` is one.
-4. **Priority metrics.**
-   - *Michela, Marilyn:* `ManagerView.recovery_order` approximates "work at stake" by time spent working on the
-     codebase.
-   - It switches to a Part 1 metric automatically once tasks report `metrics["estimated_lost_cost"]`.
-5. **Verification policy.** Publishes are verified before they are released. This holds the controller lock for
+5. **Priority metrics** (*Michela, Marilyn*). `ManagerView.recovery_order` now ranks "work at stake" by Part 1's
+   cumulative metrics, in this order: `estimated_lost_cost` if reported, then `cost_usd`, then `tokens_total`, and
+   finally time spent working on the codebase. Is cost the right proxy, or should complexity or DAG position (e.g.
+   `dag_downstream_tasks`) weigh in?
+6. **Verification policy.** Publishes are verified before they are released. This holds the controller lock for
    about 1 to 3 s per grade, so other agents' exchange operations and step boundaries wait meanwhile. `--verify B,C,D`
    chooses which agents are checked. Alternatives are asynchronous verification, or verifying only at submit time.
-6. **Checkpoint frequency.** The default is every step, which costs about 90 ms against model steps of seconds.
+7. **Checkpoint frequency.** The default is every step, which costs about 90 ms against model steps of seconds.
    `checkpoint_every=N` reduces it; pulls then take their own pre-pull checkpoint.
 
 ## Known limitations
@@ -131,6 +153,8 @@ From the manager snapshot alone, Part 3 could only redo by task: a fault in A me
   `trajectory.json` was prototyped separately and is not wired in here.
 - **Edge case with `checkpoint_every > 1`.** If one assistant message runs a file-changing command and then a pull,
   the pre-pull checkpoint holds those file changes but not that message.
+- **Discarded steps count against limits.** A rollback rewinds the conversation but not `n_calls` or `cost`, so
+  discarded steps use up the agent's step and cost limits. This also keeps Part 1's `model_calls` metric monotonic.
 - **Hold timeout.** A held agent is released when its producer gives up (parks without republishing) or after
   `wait_timeout_s`.
 - **Final integration** merges the latest unblocked version of each sink task. On the diamond, that is D's version.

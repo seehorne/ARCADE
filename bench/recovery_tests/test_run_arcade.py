@@ -50,3 +50,17 @@ def test_t1_manager_snapshot_is_consistent_and_task_level_recovery_would_redo_ev
 def test_t1_cleans_up_its_worktrees_and_refs(t1):
     assert git(TESTBED, "for-each-ref", f"refs/arcade/{t1['run_id']}") == ""
     assert t1["run_dir"] not in git(TESTBED, "worktree", "list")
+
+
+def test_t1_uses_the_part1_tracker_and_does_not_credit_pulled_code(t1):
+    snap = json.loads(Path(t1["run_dir"], "manager", "snapshot.json").read_text())
+    for a, rec in t1["agents"].items():
+        assert rec["tracking"]["sink_errors"] == []
+        assert Path(t1["run_dir"], "agents", a, "states.jsonl").is_file()
+        assert snap["agents"][a]["metrics"]["model_calls"] == rec["n_steps"]  # never rewound by rollback
+    own = {a: set(v["file_changes"]) for a, v in snap["agents"].items()}
+    assert own == {"A": {"tinydb/utils.py"}, "B": {"tinydb/table.py"}, "C": {"tinydb/table.py"},
+                   "D": {"tinydb/table.py"}}  # nobody is credited with A's flatten except A
+    external = {a: rec["recovery"]["external_changes"]["lines_by_reason"] for a, rec in t1["agents"].items()}
+    assert external["C"] == {"pull": {"added": 19, "deleted": 1}}
+    assert set(external["B"]) == {"pull", "restore"} and external["A"] == {}

@@ -12,6 +12,7 @@ Harness integration:
     controller     the runtime: step-hook checkpoints, recovery, blocking pulls, parking, crashes
     verify         hidden-test verification of published versions, with upstream blame
     snapshot_adapter  reads the Part 2 manager snapshot (task-level view)
+    tracking       connects recovery to the Part 1 tracker (waits, done, absorbing pulled/restored files)
     run_arcade     the ``arcade`` mode next to the isolated / shared baselines
     scripted       zero-cost scripted scenarios on TinyDB
 

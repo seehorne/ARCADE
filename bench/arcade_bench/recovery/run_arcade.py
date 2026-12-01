@@ -1,8 +1,8 @@
 """ARCADE mode: four agents in isolated worktrees that exchange versions, with dependency-aware recovery.
 
 This runs on the same harness as ``run_parallel``'s isolated and shared baselines: the same agents
-(``build_agent``), the same ``RecordingEnvironment`` telemetry, the same manager, the same grading, and
-the same ``result.json`` layout. On top of that:
+(``build_agent``), the same ``RecordingEnvironment`` telemetry, the same Part 1 tracker feeding the same
+Part 2 manager, the same grading, and the same ``result.json`` layout. On top of that:
 
 * agents share code only through ``arcade-publish`` / ``arcade-pull <TASK>`` (see ``exchange.py``);
 * a ``RecoveryController`` takes step-boundary checkpoints, verifies publishes, and runs recovery;
@@ -30,49 +30,15 @@ from pathlib import Path
 
 from .. import RUNS_DIR, TESTBED
 from ..agent import DEFAULT_MODEL, build_agent
-from ..manager import AgentManager, AgentState, EventKind, ManagerJournal, StateEvent
+from ..manager import AgentManager, ManagerJournal
 from ..run_parallel import RecordingEnvironment, command_metrics, contention_metrics, dependency_order
 from ..run_single import summarize_tokens
 from ..tasks import TaskSet, create_worktree, grade, remove_worktree, workspace_diff
+from ..tracker import AgentTracker, WorkspaceObserver, agent_token_source, dag_metrics
 from .controller import RecoveryController
 from .scripted import SCENARIOS
+from .tracking import TrackerBridge
 from .verify import HiddenTestVerifier
-
-MANAGER_STATE = {
-    "running": AgentState.WORKING_CODEBASE,
-    "pulling": AgentState.WAITING_AGENT,
-    "held": AgentState.WAITING_AGENT,
-    "parked": AgentState.WAITING_AGENT,  # submitted, but recovery may still reopen the task
-    "exited": AgentState.DONE,
-}
-
-
-class ManagerBridge:
-    """Translates controller states into Part 1-style state events for the Part 2 manager.
-
-    ``done`` is terminal in the manager, so a submitted agent is reported as *waiting* while it is
-    parked, and as ``done`` only when the whole run is quiescent. That way recovery can reopen a
-    submitted task without needing a reopen operation in the manager.
-    """
-
-    def __init__(self, manager: AgentManager) -> None:
-        self.manager = manager
-        self.current: dict[str, AgentState] = {}
-        self._lock = threading.Lock()
-
-    def __call__(self, agent_id: str, state: str, details: dict) -> None:
-        new = MANAGER_STATE[state]
-        with self._lock:
-            cur = self.current.get(agent_id)
-            if cur is new:
-                return
-            now = time.time()
-            if cur is not None:
-                self.manager.ingest(StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
-                                               state=cur, timestamp=now, details={"source": "arcade-recovery"}))
-            self.manager.ingest(StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.START, state=new,
-                                           timestamp=now, details={"source": "arcade-recovery", **details}))
-            self.current[agent_id] = new
 
 
 def arcade_prompt(ts: TaskSet, task_id: str, workdir: Path) -> str:
@@ -123,13 +89,16 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     manager = AgentManager({tid: task.deps for tid, task in ts.tasks.items()},
                            assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"))
     verifier = HiddenTestVerifier(ts, run_dir / "verify", check=verify)
+    trackers: dict[str, AgentTracker] = {}
+    bridge = TrackerBridge(trackers)  # Part 1's tracker stays the manager's only source of state events
     controller = RecoveryController(run_dir, TESTBED, ts.base_commit, run_id=run_id, verifier=verifier,
-                                    on_state=ManagerBridge(manager))
+                                    on_state=bridge, on_files_changed=bridge.absorb)
     workdirs = {tid: create_worktree(run_dir / "workspaces" / tid, ts.base_commit) for tid in ids}
     created = list(workdirs.values())
     started_at = datetime.now(timezone.utc).isoformat()
     clock = time.perf_counter()
     try:
+        dependencies = {tid: task.deps for tid, task in ts.tasks.items()}
         agents = {}
         for tid in ids:
             artifact_dir = run_dir / "agents" / tid
@@ -137,22 +106,31 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
             agent = build_agent(workdirs[tid], model_name=model_name,
                                 model=models[tid] if models is not None else None,
                                 trajectory_path=artifact_dir / "trajectory.json", **agent_kwargs)
-            agent.env = RecordingEnvironment(agent=agent, **agent.env.config.model_dump())
+            trackers[tid] = AgentTracker(
+                tid, tid, sink=manager.ingest, log_path=artifact_dir / "states.jsonl",
+                observer=WorkspaceObserver(workdirs[tid]), token_source=agent_token_source(agent),
+                static_metrics=dag_metrics(dependencies, tid),
+            )
+            agent.env = RecordingEnvironment(agent=agent, tracker=trackers[tid], **agent.env.config.model_dump())
             controller.attach(tid, agent, workdirs[tid])
+            # After the controller's hook, so a step's timing starts once recovery and holds are done.
+            agent.step_hooks.append(trackers[tid].on_step)
             agents[tid] = agent
         barrier = threading.Barrier(len(ids))
 
         def execute(tid: str) -> dict:
-            agent = agents[tid]
+            agent, tracker = agents[tid], trackers[tid]
             barrier.wait(timeout=30)
             start, timer, error = time.time(), time.perf_counter(), None
+            tracker.begin({"mode": "arcade"})
             try:
                 result = controller.run_agent(tid, arcade_prompt(ts, tid, workdirs[tid]))
             except Exception as exc:  # noqa: BLE001
                 result, error = {"exit_status": type(exc).__name__}, repr(exc)
+            tracker.finish(exit_status=result.get("exit_status", ""), error=error)  # no-op if already done
             commands = agent.env.commands
             metrics = command_metrics(commands, agent.step_log)
-            stats = controller.summary()["agents"][tid]
+            stats = controller.summary()["agents"][tid] | {"external_changes": bridge.external_summary(tid)}
             metrics["wasted_tokens"] = stats["discarded_tokens"]
             return {
                 "task_id": tid, "model": model_name, "exit_status": result.get("exit_status", ""),
@@ -163,8 +141,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                 "agent_wall_time_s": round(time.perf_counter() - timer, 3),
                 "n_steps": len(agent.step_log), "tokens": summarize_tokens(agent.step_log),
                 "cost_usd": round(agent.cost, 6), "steps": agent.step_log,
-                "commands": commands, "metrics": metrics, "recovery": stats,
-                "artifacts": {"trajectory": "trajectory.json", "patch": "agent.patch"},
+                "commands": commands, "metrics": metrics, "recovery": stats, "tracking": tracker.summary(),
+                "artifacts": {"trajectory": "trajectory.json", "patch": "agent.patch", "states": "states.jsonl"},
             }
 
         agent_clock = time.perf_counter()

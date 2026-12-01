@@ -91,15 +91,18 @@ class ManagerView:
     def recovery_order(self, task_ids: list[str]) -> list[str]:
         """Upstream first; among tasks at the same depth, the most work at stake first (planner's rule).
 
-        Work at stake is approximated by time spent working on the codebase. Replace it with a Part 1
-        metric once one is reported (``metrics["estimated_lost_cost"]`` is used when present).
+        Work at stake is what redoing the task would throw away, read from Part 1's cumulative metrics:
+        ``estimated_lost_cost`` if anyone reports it, then ``cost_usd``, then ``tokens_total``, and then time
+        spent working on the codebase. The keys are compared in that order, so a scripted run with zero
+        cost and zero tokens falls back to working time.
         """
         depth: dict[str, int] = {}
         for tid in self.topo_order():
             depth[tid] = 1 + max((depth[d] for d in self.tasks[tid].dependencies), default=-1)
 
-        def stake(tid: str) -> float:
-            t = self.tasks[tid]
-            return float(t.metrics.get("estimated_lost_cost", t.working_seconds))
+        def stake(tid: str) -> tuple[float, ...]:
+            t, m = self.tasks[tid], self.tasks[tid].metrics
+            return (float(m.get("estimated_lost_cost", 0.0)), float(m.get("cost_usd", 0.0)),
+                    float(m.get("tokens_total", 0)), t.working_seconds)
 
-        return sorted(task_ids, key=lambda t: (depth[t], -stake(t), t))
+        return sorted(task_ids, key=lambda t: (depth[t], tuple(-x for x in stake(t)), t))

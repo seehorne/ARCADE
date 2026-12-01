@@ -20,6 +20,12 @@ Faults come from ``verifier(controller, publish)``, which runs inside :meth:`pub
 can see the new version, or from an explicit :meth:`report_fault` call (for example on a failed
 verification result from the Part 2 manager). Each one becomes a :class:`RollbackPlan` from the pure planner.
 
+Two callbacks connect the run to Part 1 (see ``tracking.py``):
+
+* ``on_state(agent, state, details)`` reports running, pulling, held, parked and exited.
+* ``on_files_changed(agent, reason)`` fires after a pull or a restore writes into an agent's worktree. Those
+  files change outside any of the agent's own commands, so the tracker must not count them as the agent's work.
+
 All state lives behind one re-entrant lock. Agents block on its condition variable while a pull waits for
 a version, while held, and while parked.
 """
@@ -46,6 +52,8 @@ from .planner import FIX_FORWARD, plan_crash, plan_semantic
 Verifier = Callable[["RecoveryController", Publish], "tuple[str, str] | None"]
 # on_state(agent_id, state, details): running | pulling | held | parked | exited
 StateCallback = Callable[[str, str, dict], None]
+# on_files_changed(agent_id, reason): "pull" or "restore" wrote files outside the agent's own commands
+FilesChangedCallback = Callable[[str, str], None]
 
 WAITING_STATES = ("pulling", "held", "parked")
 
@@ -83,7 +91,8 @@ class RecoveryController:
     def __init__(self, run_dir: Path, repo: Path, base_commit: str, *, run_id: str = "run",
                  verifier: Verifier | None = None, producer_policy: str = FIX_FORWARD,
                  checkpoint_every: int = 1, wait_timeout_s: float = 900.0, max_crash_restarts: int = 2,
-                 on_state: StateCallback | None = None) -> None:
+                 on_state: StateCallback | None = None,
+                 on_files_changed: FilesChangedCallback | None = None) -> None:
         self.dir = Path(run_dir) / "recovery"
         self.repo = Path(repo)
         self.namespace = f"refs/arcade/{run_id}"
@@ -97,6 +106,7 @@ class RecoveryController:
         self.wait_timeout_s = wait_timeout_s
         self.max_crash_restarts = max_crash_restarts
         self.on_state = on_state
+        self.on_files_changed = on_files_changed
         self.slots: dict[str, _Slot] = {}
         self.records: list[dict] = []
         self._cv = threading.Condition(threading.RLock())
@@ -161,8 +171,11 @@ class RecoveryController:
         discarded = agent.messages[ckpt.msg_index:]
         self.store.archive_discarded(slot.agent_id, ckpt.id, discarded)
         self.store.restore(slot.worktree, ckpt.tree)
+        if self.on_files_changed is not None:
+            self.on_files_changed(slot.agent_id, "restore")
         agent.messages = agent.messages[: ckpt.msg_index]
-        agent.n_calls = ckpt.n_calls  # discarded steps do not count against the step limit; cost stays real
+        # n_calls and cost are not rewound: discarded steps were really spent. They count against the agent's
+        # limits, and Part 1's cumulative model_calls / cost metrics never go backwards.
         self.log.retract_after(slot.agent_id, ckpt.seq)  # also covers events from the in-flight step
         slot.rollbacks += 1
         slot.discarded_steps += sum(1 for m in discarded if m.get("role") == "assistant")
@@ -256,6 +269,8 @@ class RecoveryController:
             if not slot.ckpt_this_step:
                 self._checkpoint(slot, "pre-pull", exclude_last=True)
             res = self.exchange.pull(agent_id, producer, slot.worktree)
+            if self.on_files_changed is not None:
+                self.on_files_changed(agent_id, "pull")
             text = (f"Pulled {res.pull.version} into your workspace. "
                     f"Files changed: {', '.join(res.changed) or 'none'}.")
             if res.conflicts:

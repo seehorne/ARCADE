@@ -45,3 +45,10 @@ def test_unknown_schema_is_rejected():
     snap = manager_after_a_fails().snapshot()
     with pytest.raises(ValueError, match="schema"):
         ManagerView.from_snapshot(snap | {"schema_version": 2})
+
+
+def test_part1_cost_outranks_working_time_as_work_at_stake():
+    snap = manager_after_a_fails().snapshot()
+    snap["tasks"]["C"]["metrics"] = {"cost_usd": 0.9, "tokens_total": 50_000}  # C did less time but more spend
+    snap["tasks"]["B"]["metrics"] = {"cost_usd": 0.2, "tokens_total": 9_000}
+    assert ManagerView.from_snapshot(snap).task_level_rollback("A")["redo"] == ["A", "C", "B"]
