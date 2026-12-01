@@ -1,29 +1,44 @@
-"""Zero-cost scripted agents for recovery scenarios on the real TinyDB testbed.
+"""Zero-cost scripted agents and recovery scenarios on the real TinyDB testbed.
 
 ``ScriptedToolcallModel`` returns tool calls in the same format as ``arcade_bench.scripted``. Its next
 command is a pure function of the conversation:
 
-* If the most recent ``ARCADE recovery:`` notice has a branch script (for example ``fix_forward``), the
-  model plays that branch. It indexes the branch by the number of assistant messages after the notice.
+* If the most recent ``ARCADE recovery:`` notice has a branch script (e.g. ``fix_forward``), the model plays
+  that branch. It indexes the branch by the number of assistant messages after the notice.
 * Otherwise it plays the main script, indexed by the number of assistant messages so far.
 
-A rollback truncates the conversation, so the script replays from exactly the step the checkpoint was
+A rollback truncates the conversation, so the main script replays from exactly the step the checkpoint was
 taken at, just as a real model would continue from the restored context. After a script ends, the model
 submits.
 
-Scenario T1 is the TinyDB version of the planner's "C keeps its work" case:
+The faults are **injected** (``faults.py``), not scripted. They fire once, so a replay after a rollback
+produces correct code, which is fair to every recovery strategy.
 
-    A publishes a correct flatten (A@v1); C pulls A@v1.
-    A then "refactors" flatten and drops the key separator; it publishes A@v2 and does not run its tests.
-    B pulls A@v2, builds select on top of it, and publishes B@v1.
-    Verifying B@v1 fails; the blame walk finds A@v2. B rolls back to just before its pull and is held;
-    A is told to fix forward (A@v3); C is untouched.
-    D pulls C@v1 and the fixed B@v2, and resolves the real table.py conflict between B and C.
+**Contamination.** Every consumer writes a *golden snapshot test* of its own feature
+(``tests/test_golden_<X>.py``), computed with whatever upstream code it has at that moment. This is a common
+agent habit. If the upstream code was wrong, the consumer's own work now encodes the wrong behaviour. It
+fails once the upstream is fixed, unless the consumer is rolled back and redoes it.
+
+**Conflict rule.** On a ``utils.py`` conflict, D keeps the side it just pulled, i.e. it trusts its newest
+input. It rebuilds ``table.py`` from B's and C's specs. All strategies get the same rule.
+
+Scenarios. "Needs" is the ground truth: agents whose own work the fault actually corrupts.
+
+======  =====================================================================  ==========
+T1      A@v2 drops the key separator; only B pulled it; caught at B's publish   needs B
+T2      Same fault, caught late at D's publish, after B and D built on it       needs B, D
+T4      A@v2 drops empty mappings, a bug no consumer's work depends on          needs none
+T5      B crashes before publishing                                             needs B
+T6      A crashes after B and C built on its published version                  needs A
+======  =====================================================================  ==========
+
+In T1, T2 and T4, C pulls only the correct A@v1, so C is clean.
 """
 
 from __future__ import annotations
 
 import shlex
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from minisweagent.models.test_models import DeterministicToolcallModel
@@ -32,6 +47,7 @@ from ..scripted import SUBMIT, _turn
 from ..tasks import TaskSet
 
 Step = tuple[str, str]  # (thought, command)
+PUBLISH = "arcade-publish"
 
 
 class ScriptedToolcallModel(DeterministicToolcallModel):
@@ -53,11 +69,12 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
 
     def query(self, messages: list[dict], **kwargs) -> dict:
         thought, command = self.next_step(messages)
-        self._calls += 1
+        self._calls = max(self._calls, len(messages)) + 1  # unique tool-call ids, also after a resume
         return _turn(self._calls, thought, command)
 
 
-def wait_for(path: Path, timeout_s: float = 60) -> str:
+# ---- command builders ------------------------------------------------------------------------
+def wait_for(path: Path, timeout_s: float = 120) -> str:
     """A bash command that blocks until ``path`` exists (cross-agent ordering in scripted scenarios)."""
     code = (f"import time; from pathlib import Path; p=Path({str(path)!r}); d=time.monotonic()+{timeout_s}\n"
             "while not p.exists():\n"
@@ -75,48 +92,170 @@ def _replace(path: str, old: str, new: str) -> str:
 GOOD_SEP = "f'{prefix}{sep}{k}'"
 BAD_SEP = "f'{prefix}{k}'"
 
+GOLDEN_DOCS = [{"name": "ann", "address": {"city": "Ann Arbor"}}, {"name": "bob", "address": {"city": "Detroit"}}]
+GOLDEN_EXPR = {"B": "t.select(['name', 'address.city'])", "C": "t.distinct('address.city')", "D": "t.summary()"}
 
-def t1_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
+
+def golden(agent: str) -> str:
+    """Snapshot the agent's feature on sample documents into a regression test (contaminable work)."""
+    expr = GOLDEN_EXPR[agent]
+    code = f'''
+from pathlib import Path
+from tinydb import TinyDB
+from tinydb.storages import MemoryStorage
+DOCS = {GOLDEN_DOCS!r}
+t = TinyDB(storage=MemoryStorage).table("g")
+t.insert_multiple(DOCS)
+value = {expr}
+Path("tests/test_golden_{agent}.py").write_text(
+    "from tinydb import TinyDB\\nfrom tinydb.storages import MemoryStorage\\n\\n"
+    "DOCS = " + repr(DOCS) + "\\n\\n\\n"
+    "def test_golden_{agent}():\\n"
+    "    t = TinyDB(storage=MemoryStorage).table('g')\\n"
+    "    t.insert_multiple(DOCS)\\n"
+    "    assert {expr} == " + repr(value) + "\\n")
+'''
+    return f"python -c {shlex.quote(code)}"
+
+
+TAKE_THEIRS = r'''
+import re
+from pathlib import Path
+p = Path("tinydb/utils.py")
+s = p.read_text()
+if "<<<<<<<" in s:
+    p.write_text(re.sub(r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n", r"\2", s, flags=re.S))
+'''
+
+
+def _patches(ts: TaskSet) -> dict[str, str]:
+    p = {t: shlex.quote(str(ts.tasks[t].dir / "oracle.patch")) for t in "ABCD"}
+    p["merge_BC"] = shlex.quote(str(ts.tasks["D"].dir / "merge_BC.patch"))
+    return p
+
+
+def _a_rebuild(p: dict) -> str:
+    return f"git show HEAD:tinydb/utils.py > tinydb/utils.py && git apply {p['A']}"
+
+
+def _d_resolve(p: dict) -> str:
+    return (f"python -c {shlex.quote(TAKE_THEIRS)} && "
+            f"git show HEAD:tinydb/table.py > tinydb/table.py && git apply {p['B']} {p['merge_BC']}")
+
+
+TIDY = _replace("tinydb/utils.py", "def flatten(", "# Nested keys are joined with sep.\ndef flatten(")
+
+
+def _signal(coord: Path, name: str) -> str:
+    return f"touch {shlex.quote(str(coord / name))}"
+
+
+def semantic_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
+    """T1, T2, T4. A publishes v1, C pulls it, A tidies up and publishes v2, which is where the fault lands."""
     coord.mkdir(parents=True, exist_ok=True)
-    patch = {t: shlex.quote(str(ts.tasks[t].dir / "oracle.patch")) for t in "ABCD"}
-    merge_bc = shlex.quote(str(ts.tasks["D"].dir / "merge_BC.patch"))
-    sig = {name: shlex.quote(str(coord / name)) for name in ("C_pulled", "A_v2")}
+    p = _patches(ts)
     return {
         "A": ScriptedToolcallModel(
-            [("Implement flatten.", f"git apply {patch['A']}"),
-             ("Share it.", "arcade-publish"),
+            [("Implement flatten.", f"git apply {p['A']}"),
+             ("Share it.", PUBLISH),
              ("Wait for C to pick it up.", wait_for(coord / "C_pulled")),
-             ("Refactor the key join.", _replace("tinydb/utils.py", GOOD_SEP, BAD_SEP)),
-             ("Share the refactor.", "arcade-publish"),
-             ("Signal.", f"touch {sig['A_v2']}")],
-            {"fix_forward": [("Restore the separator.", _replace("tinydb/utils.py", BAD_SEP, GOOD_SEP)),
-                             ("Run my tests.", "python -m pytest -q -o addopts= tests | tail -1"),
-                             ("Republish.", "arcade-publish")]},
+             ("Tidy up.", TIDY),
+             ("Share the tidy-up.", PUBLISH),
+             ("Signal.", _signal(coord, "A_v2"))],
+            {"fix_forward": [("Reimplement flatten from the spec.", _a_rebuild(p)),
+                             ("Run the tests.", "python -m pytest -q -o addopts= tests | tail -1"),
+                             ("Republish.", PUBLISH)]},
         ),
         "B": ScriptedToolcallModel(
             [("Wait for A's latest.", wait_for(coord / "A_v2")),
              ("Get flatten from A.", "arcade-pull A"),
-             ("Implement select.", f"git apply {patch['B']}"),
-             ("Share it.", "arcade-publish")],
-            {"rollback": [("Get the fixed flatten.", "arcade-pull A"),
-                          ("Implement select again.", f"git apply {patch['B']}"),
-                          ("Share it.", "arcade-publish")]},
-        ),
+             ("Implement select.", f"git apply {p['B']}"),
+             ("Snapshot select.", golden("B")),
+             ("Share it.", PUBLISH)]),
         "C": ScriptedToolcallModel(
             [("Get flatten from A.", "arcade-pull A"),
-             ("Signal.", f"touch {sig['C_pulled']}"),
-             ("Implement distinct.", f"git apply {patch['C']}"),
-             ("Share it.", "arcade-publish")],
-        ),
+             ("Signal.", _signal(coord, "C_pulled")),
+             ("Wait until A has moved on.", wait_for(coord / "A_v2")),
+             ("Implement distinct.", f"git apply {p['C']}"),
+             ("Snapshot distinct.", golden("C")),
+             ("Share it.", PUBLISH)]),
         "D": ScriptedToolcallModel(
             [("Get distinct from C.", "arcade-pull C"),
              ("Get select from B.", "arcade-pull B"),
-             ("Resolve the table.py conflict between B and C.",
-              f"git show HEAD:tinydb/table.py > tinydb/table.py && git apply {patch['B']} {merge_bc}"),
-             ("Implement summary.", f"git apply {patch['D']}"),
-             ("Share it.", "arcade-publish")],
-        ),
+             ("Resolve conflicts.", _d_resolve(p)),
+             ("Implement summary.", f"git apply {p['D']}"),
+             ("Snapshot summary.", golden("D")),
+             ("Share it.", PUBLISH)]),
     }
 
 
-SCENARIOS = {"T1": {"models": t1_models, "verify": {"B", "C", "D"}}}
+def crash_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
+    """T5, T6. No semantic fault. A keeps working after B and C have built on its first version."""
+    coord.mkdir(parents=True, exist_ok=True)
+    p = _patches(ts)
+    consumer = {
+        c: ScriptedToolcallModel(
+            [("Get flatten from A.", "arcade-pull A"),
+             (f"Implement {'select' if c == 'B' else 'distinct'}.", f"git apply {p[c]}"),
+             ("Snapshot it.", golden(c)),
+             ("Share it.", PUBLISH),
+             ("Signal.", _signal(coord, f"{c}_published"))])
+        for c in "BC"
+    }
+    return {
+        "A": ScriptedToolcallModel(
+            [("Implement flatten.", f"git apply {p['A']}"),
+             ("Share it.", PUBLISH),
+             ("Wait for B.", wait_for(coord / "B_published")),
+             ("Wait for C.", wait_for(coord / "C_published")),
+             ("Tidy up.", TIDY),
+             ("Share the tidy-up.", PUBLISH)]),
+        **consumer,
+        "D": ScriptedToolcallModel(
+            [("Get distinct from C.", "arcade-pull C"),
+             ("Get select from B.", "arcade-pull B"),
+             ("Resolve conflicts.", _d_resolve(p)),
+             ("Implement summary.", f"git apply {p['D']}"),
+             ("Snapshot summary.", golden("D")),
+             ("Share it.", PUBLISH)]),
+    }
+
+
+SEMANTIC_STRATEGIES = ("arcade", "no_cascade", "time_cut", "restart_all", "forward_only")
+CRASH_STRATEGIES = ("arcade", "restart_agent", "restart_all")
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    description: str
+    models: object  # (TaskSet, coord_dir) -> {agent: model}
+    verify: frozenset[str]  # agents whose publishes are verified
+    fault: dict | None = None  # FaultInjector arguments
+    crash: dict | None = None  # CrashInjector arguments
+    needs: frozenset[str] = frozenset()  # ground truth: agents whose own work the fault corrupts
+    clean: frozenset[str] = frozenset()  # agents the fault never reaches
+    strategies: tuple[str, ...] = SEMANTIC_STRATEGIES
+    baseline_fault: dict | None = field(default=None)  # the same fault for the isolated/shared baselines
+
+
+SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
+    Scenario("T1", "A@v2 drops the key separator; only B pulled it; caught at B's publish", semantic_models,
+             frozenset("B"), fault={"agent": "A", "mutation": "drop_separator", "at_publish": 2},
+             needs=frozenset("B"), clean=frozenset("C"),
+             baseline_fault={"agent": "A", "mutation": "drop_separator", "after_steps": 0}),
+    Scenario("T2", "same fault, caught late at D's publish after B and D built on it", semantic_models,
+             frozenset("D"), fault={"agent": "A", "mutation": "drop_separator", "at_publish": 2},
+             needs=frozenset("BD"), clean=frozenset("C")),
+    Scenario("T4", "A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)",
+             semantic_models, frozenset("D"),
+             fault={"agent": "A", "mutation": "drop_empty_mappings", "at_publish": 2},
+             needs=frozenset(), clean=frozenset("BCD"),
+             baseline_fault={"agent": "A", "mutation": "drop_empty_mappings", "after_steps": 0}),
+    Scenario("T5", "B crashes before publishing", crash_models, frozenset(),
+             crash={"agent": "B", "at_step": 3}, needs=frozenset("B"), clean=frozenset("ACD"),
+             strategies=CRASH_STRATEGIES),
+    Scenario("T6", "A crashes after B and C built on its published version", crash_models, frozenset(),
+             crash={"agent": "A", "at_step": 4}, needs=frozenset("A"), clean=frozenset("BCD"),
+             strategies=CRASH_STRATEGIES),
+]}

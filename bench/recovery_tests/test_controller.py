@@ -10,6 +10,7 @@ from arcade_bench.agent import build_agent
 from arcade_bench.recovery.controller import RecoveryController
 from arcade_bench.recovery.events import Fault, FaultKind
 from arcade_bench.recovery.scripted import BAD_SEP, GOOD_SEP, ScriptedToolcallModel, _replace
+from arcade_bench.recovery.verify import HiddenTestVerifier
 from arcade_bench.run_parallel import RecordingEnvironment
 from arcade_bench.scripted import SUBMIT, _turn
 from arcade_bench.tasks import grade
@@ -76,22 +77,18 @@ def test_fault_reported_while_running_is_fixed_forward_and_the_bad_version_withd
         {"fix_forward": [("Fix.", _replace("tinydb/utils.py", BAD_SEP, GOOD_SEP)), ("Share.", "arcade-publish")]},
     )
     agent = build_agent(wd, model=model, trajectory_path=tmp_path / "A.json")
-    seen = []
-
-    def verifier(ctl, pub):
-        seen.append(pub.version)
-        ok = BAD_SEP not in (wd / "tinydb" / "utils.py").read_text()
-        return None if ok else (pub.version, "separator dropped")
-
+    verifier = HiddenTestVerifier(ts, tmp_path / "verify", check={"A"})
     ctl = make_controller(tmp_path, ts, verifier=verifier)
     try:
         ctl.attach("A", agent, wd)
-        ctl.run_agent("A", "implement flatten")
-        assert seen == ["A@v1", "A@v2"]
+        ctl.run_agent("A", "implement flatten")  # verification runs in the background; A parks meanwhile
+        ctl.stop()
+        assert [(h["version"], h["pass"]) for h in verifier.history] == [("A@v1", False), ("A@v2", True)]
         assert ctl.log.blocked == {"A@v1"} and ctl.latest_versions() == {"A": "A@v2"}
         assert ctl.summary()["agents"]["A"]["notices"] == ["fix_forward"]
         assert grade(ts, "A", wd)["pass"]
     finally:
+        ctl.stop()
         ctl.cleanup_refs()
 
 

@@ -75,19 +75,67 @@ class GitExchange:
         write_tree(worktree, tree)
         return PullResult(self.log.record_pull(agent, pub.version, producer), conflicts, changed)
 
+    def _merge(self, ours: str, theirs: str, base: str) -> tuple[str, list[str]]:
+        res = git_run(self.repo, "merge-tree", "--write-tree", "--name-only", "--no-messages",
+                      f"--merge-base={base}", ours, theirs)
+        if res.returncode not in (0, 1):
+            raise RuntimeError(f"git merge-tree failed: {res.stderr.strip()}")
+        tree, *rest = res.stdout.splitlines()
+        commit = git(self.repo, "commit-tree", tree, "-p", self.base, "-m", "arcade integrate")
+        return commit, [line for line in rest if line.strip()]
+
     def materialize(self, versions: list[VersionId], worktree: Path) -> tuple[str, ...]:
-        """Write the merge of ``versions`` into ``worktree`` (for final integration; logs no pull)."""
+        """Write the merge of ``versions`` into ``worktree`` (each merged against the base; logs no pull)."""
         commit, conflicts = self.base, []
         for v in versions:
-            res = git_run(self.repo, "merge-tree", "--write-tree", "--name-only", "--no-messages",
-                          f"--merge-base={self.base}", commit, self.commits[v])
-            if res.returncode not in (0, 1):
-                raise RuntimeError(f"git merge-tree failed: {res.stderr.strip()}")
-            tree, *rest = res.stdout.splitlines()
-            conflicts += [line for line in rest if line.strip()]
-            commit = git(self.repo, "commit-tree", tree, "-p", self.base, "-m", f"arcade integrate {v}")
+            commit, found = self._merge(commit, self.commits[v], self.base)
+            conflicts += found
         write_tree(worktree, commit)
         return tuple(conflicts)
+
+    def integrate(self, order: list[AgentId], sinks: list[AgentId], worktree: Path) -> dict:
+        """The final product: every agent's latest unblocked work, merged.
+
+        It starts from the sink tasks' latest versions. Then every upstream agent's latest version is merged
+        in, relative to the version of that agent the result already contains (or the base). The effect is a
+        last ``arcade-pull`` of every producer. A producer's fix therefore reaches the final product even if its
+        consumers were never rolled back. That is fair to strategies that skip rollback: they fail only when a
+        consumer's *own* work is wrong.
+        """
+        latest = {a: p.version for a in order if (p := self.log.latest_unblocked_version(a)) is not None}
+        start = [latest[s] for s in sinks if s in latest]
+        commit, conflicts = self.base, []
+        for v in start:
+            commit, found = self._merge(commit, self.commits[v], self.base)
+            conflicts += found
+        contained: dict[AgentId, Publish] = {}
+        pubs = {p.version: p for p in self.log.events if isinstance(p, Publish)}
+        for v in start:
+            for dep in self.upstream_closure(v):
+                p = pubs[dep]
+                if p.agent not in contained or p.seq > contained[p.agent].seq:
+                    contained[p.agent] = p
+        refreshed = []
+        for a in order:
+            if a in sinks or a not in latest:
+                continue
+            have = contained.get(a)
+            if have is not None and have.version == latest[a]:
+                continue
+            base = self.commits[have.version] if have is not None else self.base
+            commit, found = self._merge(commit, self.commits[latest[a]], base)
+            conflicts += found
+            refreshed.append({"agent": a, "from": have.version if have else None, "to": latest[a]})
+        write_tree(worktree, commit)
+        return {"policy": "sink versions, then every producer's latest version as a final pull",
+                "versions": start, "refreshed": refreshed, "conflicts": sorted(set(conflicts))}
+
+    def to_state(self) -> dict:
+        return {"commits": dict(self.commits), "counter": dict(self._counter)}
+
+    def load_state(self, state: dict) -> None:
+        self.commits = dict(state["commits"])
+        self._counter = defaultdict(int, state["counter"])
 
     def _merge_base(self, agent: AgentId, producer: AgentId) -> str:
         previous = [p for p in self.log.pulls(agent) if p.producer == producer]

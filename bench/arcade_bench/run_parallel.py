@@ -178,7 +178,9 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                  model_name: str = DEFAULT_MODEL, models: dict | None = None,
                  scripted: bool = False,
                  run_dir: Path | None = None, keep_workspace: bool = False,
+                 agent_hooks: dict | None = None,
                  **agent_kwargs) -> dict:
+    """``agent_hooks``: optional ``{task_id: [factory(workdir) -> step hook]}``, for fault injection."""
     if mode not in ("isolated", "shared"):
         raise ValueError(f"unknown baseline {mode!r}")
     ts = TaskSet.load(taskset_name)
@@ -232,6 +234,8 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 static_metrics=dag_metrics(dependencies, tid),
             )
             agent.env = RecordingEnvironment(agent=agent, tracker=tracker, **agent.env.config.model_dump())
+            for factory in (agent_hooks or {}).get(tid, []):
+                agent.step_hooks.append(factory(workdirs[tid]))
             agent.step_hooks.append(tracker.on_step)
             agents[tid], trackers[tid] = agent, tracker
         barrier = threading.Barrier(4)

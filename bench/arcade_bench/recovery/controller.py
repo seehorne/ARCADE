@@ -6,54 +6,63 @@ One controller serves every agent in a run. It plugs into the harness at three p
    * applies pending recovery (restore a checkpoint and/or append an ``ARCADE recovery:`` notice);
    * waits while the agent is *held* behind an upstream fix;
    * takes a step-boundary checkpoint.
-   Steps are the natural unit, because between steps the conversation ends with complete tool results
-   and the files are not being written to.
+   Steps are the natural unit, because between steps the conversation ends with complete tool results and
+   no command is writing files. Every publish also gets a checkpoint right after it, so a crash restores
+   an agent to *after* its last publish and never cascades to the consumers of that publish.
 2. The agent's environment. ``ExchangeEnvironment`` routes ``arcade-publish`` and ``arcade-pull <TASK>`` to
    :meth:`publish` and :meth:`pull`. Their record in the :class:`EventLog` is the planner's dependency input.
 3. :meth:`run_agent` replaces ``agent.run``. When an agent submits, its thread *parks* instead of exiting,
-   because a later fault can reopen a finished task (roll back B after it submitted, or tell A to fix
-   forward). An exception escaping the agent is treated as a crash. The agent is restored to its latest
-   checkpoint and continues, which never cascades to other agents (see ``plan_crash``). The run ends once
-   every agent is parked with nothing pending.
+   because a later fault can reopen a finished task. An exception escaping the agent is an in-process
+   crash: the strategy's crash planner restores it and it continues. The run ends once every agent is
+   parked with nothing pending.
 
-Faults come from ``verifier(controller, publish)``, which runs inside :meth:`publish` before any consumer
-can see the new version, or from an explicit :meth:`report_fault` call (for example on a failed
-verification result from the Part 2 manager). Each one becomes a :class:`RollbackPlan` from the pure planner.
+Faults come from the verifier or from :meth:`report_fault`. The verifier runs on a background worker,
+*outside* the lock, so grading never stalls other agents.
+- ``verification="gate"`` (default): a pull waits until the producer's latest version is verified. No
+  consumer ever sees an unverified version.
+- ``verification="optimistic"``: versions are pullable at once. A failed verification then triggers
+  recovery after consumers may already have built on the version.
 
-Two callbacks connect the run to Part 1 (see ``tracking.py``):
+The recovery strategy (``strategy``) picks the semantic and crash planners from
+``baselines.RECOVERY_STRATEGIES``. ``"arcade"`` is ours; the others exist for comparison.
 
-* ``on_state(agent, state, details)`` reports running, pulling, held, parked and exited.
-* ``on_files_changed(agent, reason)`` fires after a pull or a restore writes into an agent's worktree. Those
-  files change outside any of the agent's own commands, so the tracker must not count them as the agent's work.
+Durability: every mutation rewrites ``recovery/state.json`` atomically, and every agent step saves the
+trajectory, ``steps.json`` and ``commands.json``. After the whole process dies, :meth:`load_state` and
+:meth:`prepare_resume` rebuild the run and restore every unfinished agent to its latest checkpoint
+(``run_arcade --resume``).
 
-All state lives behind one re-entrant lock. Agents block on its condition variable while a pull waits for
-a version, while held, and while parked.
+Two callbacks connect the run to Part 1 (``tracking.py``): ``on_state(agent, state, details)`` and
+``on_files_changed(agent, reason)``, for files a pull or a restore writes outside the agent's own commands.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import queue
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 
 from minisweagent.exceptions import FormatError, InterruptAgentFlow
 
+from .baselines import RECOVERY_STRATEGIES
 from .checkpoint import GitCheckpointStore, delete_refs
 from .environment import ExchangeEnvironment, _obs
-from .events import Checkpoint, FaultKind, Publish, RollbackPlan
+from .events import Checkpoint, FaultKind, RollbackPlan
 from .exchange import GitExchange
 from .log import EventLog
-from .planner import FIX_FORWARD, plan_crash, plan_semantic
+from .planner import FIX_FORWARD, plan_semantic
 
-# verifier(controller, publish) -> (faulty_version, detail) or None
-Verifier = Callable[["RecoveryController", Publish], "tuple[str, str] | None"]
 # on_state(agent_id, state, details): running | pulling | held | parked | exited
 StateCallback = Callable[[str, str, dict], None]
 # on_files_changed(agent_id, reason): "pull" or "restore" wrote files outside the agent's own commands
 FilesChangedCallback = Callable[[str, str], None]
+# publish hook (agent_id, nth_publish, worktree), called right before the snapshot (fault injection)
+PublishHook = Callable[[str, int, Path], object]
 
 WAITING_STATES = ("pulling", "held", "parked")
 
@@ -67,6 +76,15 @@ def _message_tokens(message: dict) -> int:
     return int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
 
 
+def write_json(path: Path, value) -> None:
+    """Atomic write: a reader (or a resumed process) never sees a half-written file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(value, indent=1, default=str))
+    os.replace(tmp, path)
+
+
 @dataclass
 class _Slot:
     agent_id: str
@@ -78,21 +96,46 @@ class _Slot:
     ckpt_count: int = 0
     steps_since_ckpt: int = 0
     ckpt_this_step: bool = False
+    publishes: int = 0
     rollbacks: int = 0
     discarded_steps: int = 0
     discarded_tokens: int = 0
     crashes: int = 0
+    restarts: int = 0
     notices: list[str] = field(default_factory=list)
     wait_s: dict[str, float] = field(default_factory=dict)
+    resumed_parked: bool = False
     _since: float = 0.0
+
+    def to_state(self) -> dict:
+        return {
+            "directives": [[k, {**p, "checkpoint": asdict(p["checkpoint"])} if "checkpoint" in p else p]
+                           for k, p in self.directives],
+            "hold": [sorted(self.hold[0]), self.hold[1]] if self.hold else None,
+            **{k: getattr(self, k) for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps",
+                                             "discarded_tokens", "crashes", "restarts", "notices", "wait_s")},
+        }
+
+    def load_state(self, s: dict) -> None:
+        self.directives = [(k, {**p, "checkpoint": Checkpoint(**p["checkpoint"])} if "checkpoint" in p else p)
+                           for k, p in s["directives"]]
+        self.hold = (frozenset(s["hold"][0]), int(s["hold"][1])) if s["hold"] else None
+        for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps", "discarded_tokens", "crashes",
+                  "restarts", "notices", "wait_s"):
+            setattr(self, k, s[k])
 
 
 class RecoveryController:
     def __init__(self, run_dir: Path, repo: Path, base_commit: str, *, run_id: str = "run",
-                 verifier: Verifier | None = None, producer_policy: str = FIX_FORWARD,
-                 checkpoint_every: int = 1, wait_timeout_s: float = 900.0, max_crash_restarts: int = 2,
-                 on_state: StateCallback | None = None,
-                 on_files_changed: FilesChangedCallback | None = None) -> None:
+                 verifier=None, strategy: str = "arcade", producer_policy: str = FIX_FORWARD,
+                 verification: str = "gate", checkpoint_every: int = 1, wait_timeout_s: float = 900.0,
+                 max_crash_restarts: int = 2, on_state: StateCallback | None = None,
+                 on_files_changed: FilesChangedCallback | None = None,
+                 publish_hooks: Iterable[PublishHook] = ()) -> None:
+        if strategy not in RECOVERY_STRATEGIES:
+            raise ValueError(f"unknown strategy {strategy!r}; choose from {sorted(RECOVERY_STRATEGIES)}")
+        if verification not in ("gate", "optimistic"):
+            raise ValueError(f"unknown verification mode {verification!r}")
         self.dir = Path(run_dir) / "recovery"
         self.repo = Path(repo)
         self.namespace = f"refs/arcade/{run_id}"
@@ -100,16 +143,25 @@ class RecoveryController:
         self.store = GitCheckpointStore(self.dir / "checkpoints", namespace=f"{self.namespace}/ckpt")
         self.exchange = GitExchange(self.log, self.repo, base_commit, self.dir / "exchange",
                                     namespace=f"{self.namespace}/pub")
+        self.strategy = strategy
+        semantic, self.crash_planner = RECOVERY_STRATEGIES[strategy]
+        self.semantic_planner = partial(plan_semantic, producer_policy=producer_policy) if strategy == "arcade" \
+            else semantic
         self.verifier = verifier
-        self.producer_policy = producer_policy
+        self.verification = verification
         self.checkpoint_every = max(1, checkpoint_every)
         self.wait_timeout_s = wait_timeout_s
         self.max_crash_restarts = max_crash_restarts
         self.on_state = on_state
         self.on_files_changed = on_files_changed
+        self.publish_hooks = list(publish_hooks)
         self.slots: dict[str, _Slot] = {}
         self.records: list[dict] = []
+        self.verify_errors: list[str] = []
         self._cv = threading.Condition(threading.RLock())
+        self._verifying: set[str] = set()
+        self._queue: queue.Queue = queue.Queue()
+        self._worker: threading.Thread | None = None
 
     # ---- wiring ------------------------------------------------------------------------------
     def attach(self, agent_id: str, agent, worktree: Path) -> None:
@@ -118,6 +170,25 @@ class RecoveryController:
         self.slots[agent_id] = slot
         agent.step_hooks.append(lambda _agent, _step: self._before_step(slot))
         agent.env = ExchangeEnvironment(agent.env, self, agent_id)
+        self._persist_steps(slot)
+
+    @staticmethod
+    def _persist_steps(slot: _Slot) -> None:
+        """Save ``steps.json`` / ``commands.json`` next to the trajectory whenever mini-swe-agent saves it."""
+        agent = slot.agent
+        output = getattr(agent.config, "output_path", None)
+        if output is None:
+            return
+        folder = Path(output).parent
+        original = agent.save
+
+        def save(path, *extra):
+            out = original(path, *extra)
+            write_json(folder / "steps.json", getattr(agent, "step_log", []))
+            write_json(folder / "commands.json", getattr(agent.env, "commands", []))
+            return out
+
+        agent.save = save
 
     def _set_state(self, slot: _Slot, state: str, details: dict | None = None) -> None:
         if slot.state == state:
@@ -141,30 +212,46 @@ class RecoveryController:
             slot.ckpt_this_step = slot.ckpt_count == 0 or slot.steps_since_ckpt >= self.checkpoint_every
             if slot.ckpt_this_step:
                 self._checkpoint(slot, "init" if slot.ckpt_count == 0 else "step")
+            # The conversation first, then the controller state. state.json is therefore never ahead of the
+            # trajectory: a recovery it records as applied is visible in the conversation too. If the process
+            # dies between the two writes, the directive is simply applied again, which is idempotent.
+            slot.agent.save(getattr(slot.agent.config, "output_path", None))
+            self._persist()
 
-    def _checkpoint(self, slot: _Slot, reason: str, *, exclude_last: bool = False) -> Checkpoint:
-        """``exclude_last``: the newest message is the in-flight assistant message that issued a pull."""
+    def _checkpoint(self, slot: _Slot, reason: str) -> Checkpoint:
+        """``pre-pull`` excludes the in-flight assistant message (its actions have not run yet).
+
+        ``post-publish`` includes it. On a restore, its missing tool results are filled in
+        (:meth:`_close_dangling`), so the agent does not publish again.
+        """
         agent = slot.agent
-        last = agent.messages[-1] if exclude_last else {}
+        inflight = agent.messages[-1] if reason == "pre-pull" else {}
         ckpt_id = f"c{slot.ckpt_count:03d}"
         slot.ckpt_count += 1
         slot.steps_since_ckpt = 0
         tree = self.store.snapshot(slot.agent_id, slot.worktree, ckpt_id)
         return self.log.record_checkpoint(
-            slot.agent_id, ckpt_id, msg_index=len(agent.messages) - (1 if exclude_last else 0),
-            n_calls=agent.n_calls - (1 if exclude_last else 0),
-            cost=agent.cost - float((last.get("extra") or {}).get("cost", 0.0)),
+            slot.agent_id, ckpt_id, msg_index=len(agent.messages) - (1 if inflight else 0),
+            n_calls=agent.n_calls - (1 if inflight else 0),
+            cost=agent.cost - float((inflight.get("extra") or {}).get("cost", 0.0)),
             tokens=_step_tokens(agent), tree=tree, reason=reason,
         )
 
     def _apply_directives(self, slot: _Slot) -> None:
+        """Rollbacks first, then notices.
+
+        A rollback truncates the conversation, so a notice delivered before it would be erased. One example
+        is a fix-forward request that was pending when the process died, followed by the restart's own
+        restore.
+        """
         while slot.directives:
-            kind, payload = slot.directives.pop(0)
-            if kind == "rollback":
-                self._rollback(slot, payload["checkpoint"], payload.get("notice"), payload.get("kind", "rollback"))
-            else:
-                self._reopen_if_exited(slot.agent)
-                self._append_notice(slot, payload["kind"], payload["text"])
+            pending, slot.directives = slot.directives, []
+            for kind, payload in sorted(pending, key=lambda d: d[0] != "rollback"):
+                if kind == "rollback":
+                    self._rollback(slot, payload["checkpoint"], payload.get("notice"), payload.get("kind", "rollback"))
+                else:
+                    self._reopen_if_exited(slot.agent)
+                    self._append_notice(slot, payload["kind"], payload["text"])
 
     def _rollback(self, slot: _Slot, ckpt: Checkpoint, notice: str | None, kind: str) -> None:
         agent = slot.agent
@@ -174,6 +261,7 @@ class RecoveryController:
         if self.on_files_changed is not None:
             self.on_files_changed(slot.agent_id, "restore")
         agent.messages = agent.messages[: ckpt.msg_index]
+        self._close_dangling(agent, "This command completed before ARCADE restored your run to this point.")
         # n_calls and cost are not rewound: discarded steps were really spent. They count against the agent's
         # limits, and Part 1's cumulative model_calls / cost metrics never go backwards.
         self.log.retract_after(slot.agent_id, ckpt.seq)  # also covers events from the in-flight step
@@ -189,22 +277,22 @@ class RecoveryController:
         slot.notices.append(kind)
 
     @staticmethod
-    def _reopen_if_exited(agent) -> None:
-        """Make a submitted (or crashed) conversation continuable.
+    def _close_dangling(agent, text: str) -> None:
+        """Tool-calling APIs reject an assistant tool call without a result, so add one if it is missing."""
+        last = agent.messages[-1] if agent.messages else {}
+        actions = (last.get("extra") or {}).get("actions") or []
+        if last.get("role") == "assistant" and actions:
+            outputs = [_obs(text) for _ in actions]
+            agent.add_messages(*agent.model.format_observation_messages(last, outputs, agent.get_template_vars()))
 
-        It drops the trailing ``exit`` message. If the last assistant message then has actions without
-        results (a submit command raises before its observation is added), results are added, because
-        tool-calling APIs reject a tool call with no result.
-        """
+    @classmethod
+    def _reopen_if_exited(cls, agent) -> None:
+        """Make a submitted (or crashed) conversation continuable: drop ``exit`` and close the submit call."""
         if not agent.messages or agent.messages[-1].get("role") != "exit":
             return
         while agent.messages and agent.messages[-1].get("role") == "exit":
             agent.messages.pop()
-        last = agent.messages[-1] if agent.messages else {}
-        actions = (last.get("extra") or {}).get("actions") or []
-        if last.get("role") == "assistant" and actions:
-            outputs = [_obs("Recorded. ARCADE reopened this task; see the next message.") for _ in actions]
-            agent.add_messages(*agent.model.format_observation_messages(last, outputs, agent.get_template_vars()))
+        cls._close_dangling(agent, "Recorded. ARCADE reopened this task; see the next message.")
 
     def _wait_while_held(self, slot: _Slot) -> None:
         deadline = time.monotonic() + self.wait_timeout_s
@@ -217,12 +305,19 @@ class RecoveryController:
             self._cv.wait(timeout=1.0)
 
     def _producer_ready(self, producer: str, since: int) -> bool:
-        pub = self.log.latest_unblocked_version(producer)
-        return (pub is not None and pub.seq > since) or self._gave_up(self.slots[producer])
+        pub = self._available(producer)
+        return (pub is not None and pub.seq > since) or self._gave_up(producer)
 
-    @staticmethod
-    def _gave_up(slot: _Slot) -> bool:
-        return slot.state in ("parked", "exited") and not slot.directives and slot.hold is None
+    def _available(self, producer: str):
+        pub = self.log.latest_unblocked_version(producer)
+        if pub is not None and self.verification == "gate" and pub.version in self._verifying:
+            return None
+        return pub
+
+    def _gave_up(self, producer: str) -> bool:
+        slot = self.slots[producer]
+        pending = any(v.split("@")[0] == producer for v in self._verifying)
+        return slot.state in ("parked", "exited") and not slot.directives and slot.hold is None and not pending
 
     @staticmethod
     def _rollback_pending(slot: _Slot) -> bool:
@@ -235,14 +330,18 @@ class RecoveryController:
             if self._rollback_pending(slot):
                 return _obs("ARCADE: a recovery is pending for you, so this publish was ignored. "
                             "Read the next message.", 1)
+            slot.publishes += 1
+            for hook in self.publish_hooks:
+                hook(agent_id, slot.publishes, slot.worktree)
             pub = self.exchange.publish(agent_id, slot.worktree)
+            self._checkpoint(slot, "post-publish")
             text = f"Published {pub.version}. Files changed from the base commit: {', '.join(pub.paths) or 'none'}."
-            verdict = self.verifier(self, pub) if self.verifier is not None else None
-            if verdict is not None:
-                bad, detail = verdict
-                self.report_fault(bad, detail=detail)
-                text += (f"\nARCADE verification: {bad} is faulty ({detail}), so {pub.version} was withdrawn. "
-                         "Recovery instructions follow.")
+            if self.verifier is not None and self.verifier.should_check(agent_id):
+                self._verifying.add(pub.version)
+                self._ensure_worker()
+                self._queue.put(pub.version)
+                text += " It is being verified."
+            self._persist()
             self._cv.notify_all()
             return _obs(text)
 
@@ -253,11 +352,11 @@ class RecoveryController:
                 valid = ", ".join(sorted(set(self.slots) - {agent_id}))
                 return _obs(f"Unknown task {producer!r}. You can pull: {valid}.", 2), []
             deadline = time.monotonic() + self.wait_timeout_s
-            while self.exchange.available(producer) is None:
+            while self._available(producer) is None:
                 if self._rollback_pending(slot):
                     self._set_state(slot, "running")
                     return _obs("ARCADE: a recovery is pending for you; pull cancelled. Read the next message.", 1), []
-                if self._gave_up(self.slots[producer]) or time.monotonic() > deadline:
+                if self._gave_up(producer) or time.monotonic() > deadline:
                     self._set_state(slot, "running")
                     return _obs(f"No version of {producer} is available: its agent has not published one. "
                                 "Continue with other work and try again later.", 1), []
@@ -267,7 +366,7 @@ class RecoveryController:
             if self._rollback_pending(slot):
                 return _obs("ARCADE: a recovery is pending for you; pull cancelled. Read the next message.", 1), []
             if not slot.ckpt_this_step:
-                self._checkpoint(slot, "pre-pull", exclude_last=True)
+                self._checkpoint(slot, "pre-pull")
             res = self.exchange.pull(agent_id, producer, slot.worktree)
             if self.on_files_changed is not None:
                 self.on_files_changed(agent_id, "pull")
@@ -276,24 +375,62 @@ class RecoveryController:
             if res.conflicts:
                 text += (f"\nMERGE CONFLICT in: {', '.join(res.conflicts)}. Resolve every <<<<<<< ======= >>>>>>> "
                          "block (keep both sides where the changes are independent), then run the tests.")
+            self._persist()
             self._cv.notify_all()
             return _obs(text), list(res.changed)
 
+    # ---- verification (background worker, outside the lock) ----------------------------------
+    def _ensure_worker(self) -> None:
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(target=self._verify_loop, name="arcade-verifier", daemon=True)
+            self._worker.start()
+
+    def _verify_loop(self) -> None:
+        while True:
+            version = self._queue.get()
+            if version is None:
+                return
+            with self._cv:
+                active = {p.version for p in self.log.publishes()}
+                if version not in active or version in self.log.blocked:
+                    self._verifying.discard(version)
+                    self._persist()
+                    self._cv.notify_all()
+                    continue
+                closure = self.exchange.upstream_closure(version)
+                commits = {v: self.exchange.commits[v] for v in closure}
+                skip = set(self.log.blocked)
+            try:
+                verdict = self.verifier.verify(closure, commits, skip)
+            except Exception as exc:  # noqa: BLE001  (a grading failure must not kill the run)
+                verdict = None
+                self.verify_errors.append(f"{version}: {exc!r}")
+            with self._cv:
+                self._verifying.discard(version)
+                if verdict is not None and verdict[0] not in self.log.blocked:
+                    self.report_fault(verdict[0], detail=verdict[1])
+                self._persist()
+                self._cv.notify_all()
+
+    def stop(self) -> None:
+        if self._worker is not None and self._worker.is_alive():
+            self._queue.put(None)
+            self._worker.join(timeout=60)
+
     # ---- faults ------------------------------------------------------------------------------
     def report_fault(self, version: str, *, detail: str = "") -> RollbackPlan:
-        """A published version is wrong. Plan and schedule the dependency-aware recovery."""
+        """A published version is wrong. Plan the recovery with the configured strategy and schedule it."""
         with self._cv:
             fault = self.log.record_fault(FaultKind.SEMANTIC, version=version, agent=version.split("@")[0],
                                           detail=detail)
-            plan = plan_semantic(version, self.log.active(), producer_policy=self.producer_policy,
-                                 current_cost=self._costs(), fault=fault)
+            plan = self.semantic_planner(version, self.log.active(), current_cost=self._costs(), fault=fault)
             self._execute(plan)
             return plan
 
     def report_crash(self, agent_id: str, error: str = "") -> RollbackPlan:
         with self._cv:
             fault = self.log.record_fault(FaultKind.CRASH, agent=agent_id, detail=error)
-            plan = plan_crash(agent_id, self.log.active(), current_cost=self._costs(), fault=fault)
+            plan = self.crash_planner(agent_id, self.log.active(), current_cost=self._costs(), fault=fault)
             self._execute(plan, crashed=agent_id)
             return plan
 
@@ -312,13 +449,13 @@ class RecoveryController:
                 if a == crashed:
                     kind = "crash"
                     notice = (f"ARCADE recovery: your run stopped with an error ({plan.fault.detail[:200]}). "
-                              f"Your workspace and conversation were restored to your latest checkpoint. Continue.")
+                              "Your workspace and conversation were restored to a checkpoint. Continue.")
                 else:
                     kind = "rollback"
-                    bad = ", ".join(pulled_bad[a]) or ", ".join(sorted(plan.blocked))
-                    notice = (f"ARCADE recovery: {bad} turned out to be faulty and was withdrawn. Your workspace and "
-                              "conversation were restored to just before you pulled it. Continue your task; pulls "
-                              "now return a fixed version.")
+                    bad = ", ".join(pulled_bad[a]) or ", ".join(sorted(plan.blocked)) or "an upstream version"
+                    notice = (f"ARCADE recovery: {bad} turned out to be faulty or was withdrawn. Your workspace and "
+                              "conversation were restored to an earlier checkpoint. Continue your task; pulls now "
+                              "return a valid version.")
                 slot.directives.append(("rollback", {"checkpoint": plan.targets[a], "notice": notice, "kind": kind}))
             elif a in plan.notify:
                 slot.directives.append(("notice", {"kind": "fix_forward", "text": (
@@ -327,38 +464,49 @@ class RecoveryController:
                     "and publish again with `arcade-publish`.")}))
             if a in plan.hold:
                 slot.hold = (frozenset(plan.hold[a]), self.log.now)
-        self.records.append({"plan": plan.summary(), "pulled_bad": pulled_bad, "at_detection": at_detection,
-                             "detected_at": time.time()})
+        self.records.append({"strategy": self.strategy, "plan": plan.summary(), "pulled_bad": pulled_bad,
+                             "at_detection": at_detection, "detected_at": time.time()})
+        self._persist()
         self._cv.notify_all()
 
     # ---- running an agent --------------------------------------------------------------------
-    def run_agent(self, agent_id: str, task: str) -> dict:
-        """``agent.run(task)``, but it parks after submitting and recovers from crashes. Call it in the agent's thread."""
+    def run_agent(self, agent_id: str, task: str, *, resume: bool = False) -> dict:
+        """``agent.run(task)``, but it parks after submitting and recovers from crashes.
+
+        Call it in the agent's thread. With ``resume=True`` it continues a conversation that
+        :meth:`prepare_resume` restored, instead of starting a new one.
+        """
         slot = self.slots[agent_id]
-        result: dict = {}
-        started = False
+        agent = slot.agent
+        started = resume
+        step_now = not slot.resumed_parked
+        result: dict = (agent.messages[-1].get("extra") or {}) if slot.resumed_parked else {}
         while True:
-            try:
-                result = continue_run(slot.agent) if started else slot.agent.run(task)
-                started = True
-            except Exception as exc:  # noqa: BLE001  (an agent "crash": API error, harness bug, injected)
-                started = True
-                with self._cv:
-                    slot.crashes += 1
-                    recoverable = slot.crashes <= self.max_crash_restarts and slot.ckpt_count > 0
-                    if recoverable:
-                        try:
-                            self.report_crash(agent_id, repr(exc))
-                        except Exception:  # noqa: BLE001  (no usable checkpoint: give up on this agent)
-                            recoverable = False
-                    if not recoverable:
-                        # Exit, so that pulls and holds waiting on this agent stop waiting for it.
-                        self._set_state(slot, "exited", {"error": repr(exc)})
-                        self._cv.notify_all()
-                        raise exc
-                continue
+            if step_now:
+                try:
+                    result = continue_run(agent) if started else agent.run(task)
+                    started = True
+                except Exception as exc:  # noqa: BLE001  (an agent "crash": API error, harness bug, injected)
+                    started = True
+                    with self._cv:
+                        slot.crashes += 1
+                        recoverable = slot.crashes <= self.max_crash_restarts and slot.ckpt_count > 0
+                        if recoverable:
+                            try:
+                                self.report_crash(agent_id, repr(exc))
+                            except Exception:  # noqa: BLE001  (no usable checkpoint: give up on this agent)
+                                recoverable = False
+                        if not recoverable:
+                            # Exit, so that pulls and holds waiting on this agent stop waiting for it.
+                            self._set_state(slot, "exited", {"error": repr(exc)})
+                            self._persist()
+                            self._cv.notify_all()
+                            raise exc
+                    continue
+            step_now = True
             with self._cv:
                 self._set_state(slot, "parked", {"reason": "submitted"})
+                self._persist()
                 self._cv.notify_all()
                 deadline = time.monotonic() + self.wait_timeout_s
                 while not slot.directives and slot.hold is None and not self.quiescent():
@@ -367,15 +515,81 @@ class RecoveryController:
                     self._cv.wait(timeout=1.0)
                 if not slot.directives and slot.hold is None:
                     self._set_state(slot, "exited", {"exit_status": result.get("exit_status", "")})
+                    self._persist()
                     self._cv.notify_all()
                     return result
                 self._set_state(slot, "running")
 
     def quiescent(self) -> bool:
-        """Every agent is parked or exited, with nothing pending: nobody can produce new work."""
+        """Every agent is parked or exited, nothing is pending, and no verification is outstanding."""
         with self._cv:
-            return all(s.state in ("parked", "exited") and not s.directives and s.hold is None
-                       for s in self.slots.values())
+            return not self._verifying and all(
+                s.state in ("parked", "exited") and not s.directives and s.hold is None for s in self.slots.values())
+
+    # ---- durability and resume ---------------------------------------------------------------
+    def _persist(self) -> None:
+        write_json(self.dir / "state.json", {
+            "strategy": self.strategy, "verification": self.verification,
+            "log": self.log.to_state(), "exchange": self.exchange.to_state(),
+            "slots": {a: s.to_state() for a, s in self.slots.items()},
+            "records": self.records, "verifying": sorted(self._verifying),
+            "verifier": self.verifier.to_state() if self.verifier is not None else None,
+            "verify_errors": self.verify_errors,
+        })
+
+    def load_state(self) -> bool:
+        """Read ``state.json`` from a run whose process died. Call after every agent is attached."""
+        path = self.dir / "state.json"
+        if not path.is_file():
+            return False
+        state = json.loads(path.read_text())
+        with self._cv:
+            self.log = EventLog.from_state(state["log"])
+            self.exchange.log = self.log
+            self.exchange.load_state(state["exchange"])
+            for a, s in state["slots"].items():
+                if a in self.slots:
+                    self.slots[a].load_state(s)
+            self.records = list(state["records"])
+            self.verify_errors = list(state.get("verify_errors", []))
+            self._verifying = set(state.get("verifying", []))
+            if self.verifier is not None and state.get("verifier"):
+                self.verifier.load_state(state["verifier"])
+        return True
+
+    def prepare_resume(self) -> dict[str, str]:
+        """After the process died: decide, for each agent, how it continues. Returns agent -> how.
+
+        - ``parked``: it had submitted and nothing is pending. It keeps its conversation and parks again.
+        - ``fresh``: it never reached its first checkpoint. It starts from the beginning.
+        - ``pending``: a recovery was already scheduled for it. That rollback runs at its next step.
+        - ``restored``: anything else. The crash planner restores it to its latest checkpoint, through the
+          normal recovery path, so a retracted publish still cascades correctly.
+        Verifications that were in flight are queued again.
+        """
+        how: dict[str, str] = {}
+        with self._cv:
+            for a, slot in self.slots.items():
+                msgs = slot.agent.messages
+                submitted = bool(msgs) and msgs[-1].get("role") == "exit" and \
+                    (msgs[-1].get("extra") or {}).get("exit_status") == "Submitted"
+                if slot.ckpt_count == 0:
+                    how[a] = "fresh"
+                elif submitted and not slot.directives and slot.hold is None:
+                    slot.resumed_parked = True
+                    how[a] = "parked"
+                elif self._rollback_pending(slot):
+                    how[a] = "pending"
+                else:
+                    slot.restarts += 1
+                    self.report_crash(a, "the run's process died and was restarted")
+                    how[a] = "restored"
+            for version in sorted(self._verifying):
+                self._ensure_worker()
+                self._queue.put(version)
+            self.records.append({"resume": how, "at": time.time()})
+            self._persist()
+        return how
 
     # ---- results -----------------------------------------------------------------------------
     def latest_versions(self) -> dict[str, str]:
@@ -389,14 +603,17 @@ class RecoveryController:
     def summary(self) -> dict:
         with self._cv:
             return {
+                "strategy": self.strategy, "verification": self.verification,
                 "agents": {a: {"rollbacks": s.rollbacks, "discarded_steps": s.discarded_steps,
                                "discarded_tokens": s.discarded_tokens, "crashes": s.crashes,
-                               "notices": list(s.notices), "checkpoints": s.ckpt_count, "wait_s": dict(s.wait_s)}
+                               "restarts": s.restarts, "notices": list(s.notices), "checkpoints": s.ckpt_count,
+                               "publishes": s.publishes, "wait_s": dict(s.wait_s)}
                            for a, s in self.slots.items()},
-                "faults": len(self.records),
+                "faults": sum(1 for r in self.records if "plan" in r),
                 "recoveries": self.records,
                 "latest_versions": self.latest_versions(),
                 "blocked_versions": sorted(self.log.blocked),
+                "verify_errors": list(self.verify_errors),
                 "checkpoint_ms": _stats(self.store.snapshot_ms),
                 "restore_ms": _stats(self.store.restore_ms),
             }
@@ -404,8 +621,9 @@ class RecoveryController:
     def save(self) -> None:
         with self._cv:
             self.dir.mkdir(parents=True, exist_ok=True)
-            (self.dir / "events.json").write_text(json.dumps(self.log.to_json(), indent=2, default=str))
-            (self.dir / "summary.json").write_text(json.dumps(self.summary(), indent=2, default=str))
+            write_json(self.dir / "events.json", self.log.to_json())
+            write_json(self.dir / "summary.json", self.summary())
+            self._persist()
 
     def cleanup_refs(self) -> int:
         """Delete this run's checkpoint and version refs from the testbed repo."""

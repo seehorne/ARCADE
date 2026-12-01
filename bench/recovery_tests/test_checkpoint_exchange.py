@@ -79,3 +79,22 @@ def test_repull_merges_against_the_previously_pulled_version(tmp_path, ts, workt
     assert res.pull.version == "A@v2" and res.conflicts == () and res.changed == ("tinydb/utils.py",)
     assert BAD_SEP in (b / "tinydb" / "utils.py").read_text()
     assert "def select" in (b / "tinydb" / "table.py").read_text()  # B's own work survives
+
+
+def test_integrate_refreshes_producers_whose_fix_never_reached_the_sink(tmp_path, ts, worktrees, namespace):
+    a, b = worktrees("A"), worktrees("B")
+    ex = GitExchange(EventLog(), TESTBED, ts.base_commit, tmp_path / "ex", namespace=f"{namespace}/pub")
+    apply(ts, "A", a)
+    ex.publish("A", a)
+    ex.pull("B", "A", b)
+    apply(ts, "B", b)
+    ex.publish("B", b)  # B@v1 contains A@v1
+    utils = a / "tinydb" / "utils.py"
+    utils.write_text(utils.read_text().replace("def flatten(", "# fixed later\ndef flatten("))
+    ex.publish("A", a)  # A@v2 never pulled by B
+    final = worktrees("final")
+    out = ex.integrate(["A", "B"], ["B"], final)
+    assert out["versions"] == ["B@v1"] and out["conflicts"] == []
+    assert out["refreshed"] == [{"agent": "A", "from": "A@v1", "to": "A@v2"}]
+    assert "# fixed later" in (final / "tinydb" / "utils.py").read_text()
+    assert "def select" in (final / "tinydb" / "table.py").read_text()

@@ -89,6 +89,21 @@ class EventLog:
         return retracted
 
     # ---- persistence -------------------------------------------------------------------------
+    def to_state(self) -> dict:
+        """Everything needed to rebuild this log in a new process (see ``from_state``)."""
+        return {"seq": self._seq, "events": [_encode(e) for e in self.events], "retracted": sorted(self.retracted),
+                "blocked": sorted(self.blocked), "plans": [p.summary() for p in self.plans]}
+
+    @classmethod
+    def from_state(cls, state: dict) -> "EventLog":
+        log = cls()
+        log._seq = int(state["seq"])
+        log.events = [_decode(d) for d in state["events"]]
+        log.retracted = set(state["retracted"])
+        log.blocked = set(state["blocked"])
+        log.plans = [_LoadedPlan(s) for s in state.get("plans", [])]
+        return log
+
     def to_json(self) -> dict:
         def enc(e: Event) -> dict:
             d = asdict(e)
@@ -107,3 +122,34 @@ class EventLog:
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.to_json(), indent=2))
+
+
+_TYPES = {"Publish": Publish, "Pull": Pull, "Checkpoint": Checkpoint, "Fault": Fault}
+
+
+def _encode(e: Event) -> dict:
+    d = asdict(e)
+    d["type"] = type(e).__name__
+    if isinstance(e, Fault):
+        d["kind"] = e.kind.value
+    return d
+
+
+def _decode(d: dict) -> Event:
+    d = dict(d)
+    cls = _TYPES[d.pop("type")]
+    if cls is Fault:
+        d["kind"] = FaultKind(d["kind"])
+    if cls is Publish:
+        d["paths"] = tuple(d.get("paths", ()))
+    return cls(**d)
+
+
+class _LoadedPlan:
+    """A plan summary read back from disk; only ``summary()`` is needed after a restart."""
+
+    def __init__(self, summary: dict) -> None:
+        self._summary = summary
+
+    def summary(self) -> dict:
+        return self._summary

@@ -1,17 +1,21 @@
 """Fault detection for published versions, using the harness's own hidden-test grading.
 
-``HiddenTestVerifier`` is a ``Verifier`` for :class:`RecoveryController`. It grades a newly published
-version with that task's hidden test and the 228-test regression suite (``tasks.grade``), in a
-throwaway worktree checked out at the version's commit. If the grade fails, it blames the *earliest*
-failing version in the upstream closure. B failing because A's ``flatten`` is broken therefore
-reports A's version, not B's.
+``HiddenTestVerifier`` grades a version with its task's hidden test and the regression suite
+(``tasks.grade``), in a throwaway worktree checked out at the version's commit. Regression includes
+any tests the agents added, such as golden snapshots. Each version is graded at most once.
 
-``check`` limits which agents' publishes are verified. This is how a scenario models a bug that slips
-past its own author's checks and is only caught downstream.
+When an agent in ``check`` publishes, :meth:`verify` walks the new version's *upstream closure*, upstream
+first, and blames the earliest failing version. So B's publish failing because of A's broken ``flatten``
+reports A's version, and a publish that passes its own check still catches an unverified upstream version.
+``check`` decides *when* faults are found. A scenario uses it to model a bug that slips past its author's
+checks and is caught only downstream, earlier or later.
+
+The controller runs :meth:`verify` on a background worker, outside its lock (see ``controller.py``).
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -33,29 +37,45 @@ class HiddenTestVerifier:
         self.scratch = Path(scratch_dir)
         self.check = set(check) if check is not None else None
         self.task_of = task_of or {}
+        self.cache: dict[str, dict] = {}
         self.history: list[dict] = []
+        self._lock = threading.Lock()
 
-    def grade_version(self, ctl, version: str) -> dict:
+    def should_check(self, agent: str) -> bool:
+        return self.check is None or agent in self.check
+
+    def result(self, version: str, commit: str) -> dict:
+        with self._lock:
+            if version in self.cache:
+                return self.cache[version]
         agent = version.split("@")[0]
         task = self.task_of.get(agent, agent)
-        wd = create_worktree(self.scratch / version.replace("@", "-"), ctl.exchange.commits[version])
+        wd = create_worktree(self.scratch / version.replace("@", "-"), commit)
         try:
-            result = grade(self.ts, task, wd)
+            graded = grade(self.ts, task, wd)
         finally:
             remove_worktree(wd)
-        self.history.append({"version": version, "task": task, "pass": result["pass"], "detail": _detail(result)})
-        return result
+        entry = {"version": version, "task": task, "pass": graded["pass"], "detail": _detail(graded)}
+        with self._lock:
+            self.cache[version] = entry
+            self.history.append(entry)
+        return entry
 
-    def __call__(self, ctl, pub) -> tuple[str, str] | None:
-        if self.check is not None and pub.agent not in self.check:
-            return None
-        result = self.grade_version(ctl, pub.version)
-        if result["pass"]:
-            return None
-        for upstream in ctl.exchange.upstream_closure(pub.version)[:-1]:
-            if upstream in ctl.log.blocked:
+    def verify(self, closure: list[str], commits: dict[str, str], skip: set[str] = frozenset()) -> tuple[str, str] | None:
+        """``closure`` is upstream first, ending with the new version. Returns ``(faulty, detail)`` or None."""
+        for version in closure:
+            if version in skip:
                 continue
-            up = self.grade_version(ctl, upstream)
-            if not up["pass"]:
-                return upstream, _detail(up)
-        return pub.version, _detail(result)
+            entry = self.result(version, commits[version])
+            if not entry["pass"]:
+                return version, entry["detail"]
+        return None
+
+    def to_state(self) -> dict:
+        with self._lock:
+            return {"cache": dict(self.cache), "history": list(self.history)}
+
+    def load_state(self, state: dict) -> None:
+        with self._lock:
+            self.cache = dict(state.get("cache", {}))
+            self.history = list(state.get("history", []))
