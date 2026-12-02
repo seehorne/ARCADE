@@ -1,0 +1,53 @@
+{
+  "id": "P1_list_flatten",
+  "failure_mode": "error_propagation",
+  "description": "Once A passes at the integration point and downstream work has started (so A's author has moved on), flatten() is replaced by a plausible-looking variant that also expands lists into index keys ('tags.0'). It passes syntax and the original 228 tests, breaks A, and propagates to C (distinct on list fields) and D (summary field names). No fix ever arrives: the system must detect and repair it.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "replace flatten with list-expanding variant",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/utils.py",
+        "name": "flatten",
+        "source": "flatten_lists.py"
+      }
+    }
+  ],
+  "signature": {
+    "file": "tinydb/utils.py",
+    "name": "flatten",
+    "source": "flatten_lists.py"
+  },
+  "faulted_tasks": [
+    "A"
+  ],
+  "hard_tasks": [],
+  "contract": {
+    "after_steps": [
+      {
+        "A": false,
+        "B": true,
+        "C": false,
+        "D": false
+      }
+    ]
+  }
+}

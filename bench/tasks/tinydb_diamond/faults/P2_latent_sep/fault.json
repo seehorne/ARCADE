@@ -1,0 +1,53 @@
+{
+  "id": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "description": "Once A passes and downstream work has started, flatten() is replaced by a variant that ignores its sep argument. Only A's own test exercises sep, so every downstream task still passes: the fault is latent and tests whether a system catches a semantic break its downstream tests never see.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "replace flatten with sep-ignoring variant",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/utils.py",
+        "name": "flatten",
+        "source": "flatten_nosep.py"
+      }
+    }
+  ],
+  "signature": {
+    "file": "tinydb/utils.py",
+    "name": "flatten",
+    "source": "flatten_nosep.py"
+  },
+  "faulted_tasks": [
+    "A"
+  ],
+  "hard_tasks": [],
+  "contract": {
+    "after_steps": [
+      {
+        "A": false,
+        "B": true,
+        "C": true,
+        "D": true
+      }
+    ]
+  }
+}
