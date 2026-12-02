@@ -27,12 +27,12 @@ Scenarios. "Needs" is the ground truth: agents whose own work the fault actually
 ======  =====================================================================  ==========
 T1      A@v2 drops the key separator; only B pulled it; caught at B's publish   needs B
 T2      Same fault, caught late at D's publish, after B and D built on it       needs B, D
-T4      A@v2 drops empty mappings, a bug no consumer's work depends on          needs none
-T5      B crashes before publishing                                             needs B
-T6      A crashes after B and C built on its published version                  needs A
+T3      A@v2 drops empty mappings, a bug no consumer's work depends on          needs none
+T4      B crashes before publishing                                             needs B
+T5      A crashes after B and C built on its published version                  needs A
 ======  =====================================================================  ==========
 
-In T1, T2 and T4, C pulls only the correct A@v1, so C is clean.
+In T1, T2 and T3, C pulls only the correct A@v1, so C is clean.
 """
 
 from __future__ import annotations
@@ -151,7 +151,7 @@ def _signal(coord: Path, name: str) -> str:
 
 
 def semantic_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
-    """T1, T2, T4. A publishes v1, C pulls it, A tidies up and publishes v2, which is where the fault lands."""
+    """T1, T2, T3. A publishes v1, C pulls it, A tidies up and publishes v2, which is where the fault lands."""
     coord.mkdir(parents=True, exist_ok=True)
     p = _patches(ts)
     return {
@@ -190,7 +190,7 @@ def semantic_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel
 
 
 def crash_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
-    """T5, T6. No semantic fault. A keeps working after B and C have built on its first version."""
+    """T4, T5. No semantic fault. A keeps working after B and C have built on its first version."""
     coord.mkdir(parents=True, exist_ok=True)
     p = _patches(ts)
     consumer = {
@@ -247,15 +247,15 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
     Scenario("T2", "same fault, caught late at D's publish after B and D built on it", semantic_models,
              frozenset("D"), fault={"agent": "A", "mutation": "drop_separator", "at_publish": 2},
              needs=frozenset("BD"), clean=frozenset("C")),
-    Scenario("T4", "A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)",
+    Scenario("T3", "A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)",
              semantic_models, frozenset("D"),
              fault={"agent": "A", "mutation": "drop_empty_mappings", "at_publish": 2},
              needs=frozenset(), clean=frozenset("BCD"),
              baseline_fault={"agent": "A", "mutation": "drop_empty_mappings", "after_steps": 0}),
-    Scenario("T5", "B crashes before publishing", crash_models, frozenset(),
+    Scenario("T4", "B crashes before publishing", crash_models, frozenset(),
              crash={"agent": "B", "at_step": 3}, needs=frozenset("B"), clean=frozenset("ACD"),
              strategies=CRASH_STRATEGIES),
-    Scenario("T6", "A crashes after B and C built on its published version", crash_models, frozenset(),
+    Scenario("T5", "A crashes after B and C built on its published version", crash_models, frozenset(),
              crash={"agent": "A", "at_step": 4}, needs=frozenset("A"), clean=frozenset("BCD"),
              strategies=CRASH_STRATEGIES),
 ]}

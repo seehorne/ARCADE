@@ -24,13 +24,13 @@ def test_t2_late_detection_needs_the_cascade(tmp_path):
 
 
 def test_t4_is_the_honest_counter_case(tmp_path):
-    arcade, forward = run(tmp_path, "T4", "arcade"), run(tmp_path, "T4", "forward_only")
+    arcade, forward = run(tmp_path, "T3", "arcade"), run(tmp_path, "T3", "forward_only")
     assert forward["pass"] and rolled(forward) == []  # nobody's own work depends on the bug
     assert arcade["pass"] and rolled(arcade) == ["B", "D"]  # version-level taint rolls them back anyway
 
 
 def test_t6_a_crash_after_publishing_does_not_cascade(tmp_path):
-    arcade, restart = run(tmp_path, "T6", "arcade"), run(tmp_path, "T6", "restart_agent")
+    arcade, restart = run(tmp_path, "T5", "arcade"), run(tmp_path, "T5", "restart_agent")
     assert arcade["pass"] and rolled(arcade) == ["A"]
     assert arcade["agents"]["A"]["recovery"]["discarded_steps"] <= 1
     assert restart["pass"] and rolled(restart) == ["A", "B", "C", "D"]  # A's version is retracted: cascade

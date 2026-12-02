@@ -45,7 +45,7 @@
         }
       }
     },
-    "T4": {
+    "T3": {
       "description": "A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)",
       "needs": [],
       "clean": [
@@ -67,7 +67,7 @@
         }
       }
     },
-    "T5": {
+    "T4": {
       "description": "B crashes before publishing",
       "needs": [
         "B"
@@ -89,7 +89,7 @@
         }
       }
     },
-    "T6": {
+    "T5": {
       "description": "A crashes after B and C built on its published version",
       "needs": [
         "A"
@@ -520,7 +520,7 @@
       ]
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
@@ -562,7 +562,7 @@
       ]
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "strategy": "no_cascade",
       "pass": true,
       "tasks_passed": 4,
@@ -602,7 +602,7 @@
       ]
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "strategy": "time_cut",
       "pass": true,
       "tasks_passed": 4,
@@ -647,7 +647,7 @@
       ]
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
@@ -692,7 +692,7 @@
       ]
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "strategy": "forward_only",
       "pass": true,
       "tasks_passed": 4,
@@ -728,7 +728,7 @@
       ]
     },
     {
-      "scenario": "T5",
+      "scenario": "T4",
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
@@ -765,7 +765,7 @@
       ]
     },
     {
-      "scenario": "T5",
+      "scenario": "T4",
       "strategy": "restart_agent",
       "pass": true,
       "tasks_passed": 4,
@@ -802,7 +802,7 @@
       ]
     },
     {
-      "scenario": "T5",
+      "scenario": "T4",
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
@@ -846,7 +846,7 @@
       ]
     },
     {
-      "scenario": "T6",
+      "scenario": "T5",
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
@@ -883,7 +883,7 @@
       ]
     },
     {
-      "scenario": "T6",
+      "scenario": "T5",
       "strategy": "restart_agent",
       "pass": true,
       "tasks_passed": 4,
@@ -927,7 +927,7 @@
       ]
     },
     {
-      "scenario": "T6",
+      "scenario": "T5",
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
@@ -1015,7 +1015,7 @@
       }
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "mode": "isolated",
       "fault_free": {
         "pass": false,
@@ -1036,7 +1036,7 @@
       }
     },
     {
-      "scenario": "T4",
+      "scenario": "T3",
       "mode": "shared",
       "fault_free": {
         "pass": true,

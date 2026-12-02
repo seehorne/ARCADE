@@ -1,4 +1,4 @@
-"""Baseline recovery strategies: plan shape (pure). End-to-end comparisons live in part3_recovery/sim."""
+"""Baseline recovery strategies: plan shape (pure). End-to-end comparisons are in compare_recovery and test_scenarios."""
 
 from arcade_bench.recovery.baselines import plan_forward_only, plan_no_cascade, plan_restart_all, plan_time_cut
 from arcade_bench.recovery.planner import FIX_FORWARD

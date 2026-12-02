@@ -15,7 +15,7 @@ Harness integration:
     tracking       connects recovery to the Part 1 tracker (waits, done, absorbing pulled/restored files)
     run_arcade     the ``arcade`` mode next to the isolated / shared baselines (``--strategy``, ``--resume``)
     faults         one-shot fault and crash injection for every mode
-    scripted       zero-cost scripted scenarios on TinyDB (T1, T2, T4, T5, T6)
+    scripted       zero-cost scripted scenarios on TinyDB (T1, T2, T3, T4, T5)
     compare_recovery  every scenario x strategy, plus the baselines with the same fault
 
 See ``bench/RECOVERY.md``.

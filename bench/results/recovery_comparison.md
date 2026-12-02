@@ -35,7 +35,7 @@ Ground truth: corrupted work in B, D; clean: C; verified publishes: D. Fault-fre
 | restart_all | yes (4/4) | 54 (+27) | 27 | 7 | A, B, C, D | - | C |
 | forward_only | **no** (0/4) | 31 (+4) | 0 | 0 | - | B, D | - |
 
-## T4: A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)
+## T3: A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)
 
 Ground truth: corrupted work in nobody; clean: B, C, D; verified publishes: D. Fault-free reference: 27 steps, pass=True.
 
@@ -54,7 +54,7 @@ Same fault injected into A's `flatten` in the baselines (`run_parallel --scripte
 | isolated | 1/4 | 0/4 |
 | shared | 4/4 | 3/4 |
 
-## T5: B crashes before publishing
+## T4: B crashes before publishing
 
 Ground truth: corrupted work in B; clean: A, C, D; verified publishes: none. Fault-free reference: 26 steps, pass=True.
 
@@ -64,7 +64,7 @@ Ground truth: corrupted work in B; clean: A, C, D; verified publishes: none. Fau
 | restart_agent | yes (4/4) | 29 (+3) | 3 | 0 | B | - | - |
 | restart_all | yes (4/4) | 37 (+11) | 11 | 8 | A, B, C, D | - | A, C, D |
 
-## T6: A crashes after B and C built on its published version
+## T5: A crashes after B and C built on its published version
 
 Ground truth: corrupted work in A; clean: B, C, D; verified publishes: none. Fault-free reference: 26 steps, pass=True.
 

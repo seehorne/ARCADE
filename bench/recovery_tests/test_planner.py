@@ -1,4 +1,4 @@
-"""Hand-written planner cases on the A -> {B, C} -> D task graph (PLAN §6)."""
+"""Hand-written planner cases on the A -> {B, C} -> D task graph (TinyDB diamond: B and C pull A, D pulls B and C)."""
 
 import pytest
 
