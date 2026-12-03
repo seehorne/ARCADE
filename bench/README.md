@@ -240,7 +240,7 @@ locating the target function or import with Python's `ast` module, not with line
 
 **Steps follow the system's progress, not the clock.** A *progress event* is a change the
 system makes to the integrated code: a new commit in CAID's main repo, or a changed diff in
-ARCADE's or STORM's shared directory. The injector's own edits don't count. A fixed
+STORM's or the shared baseline's directory, or in ARCADE's integration view (see below). The injector's own edits don't count. A fixed
 wall-clock schedule would let a fast system escape faults by finishing first, and would expose
 a slow one to more of the schedule; tying steps to progress gives every system the same
 disruption per unit of its own work. Each step has a wall-clock fallback (`max_wait_s`), so a
@@ -254,12 +254,22 @@ must produce exactly the listed pass/fail set while the original 228 tests keep 
 
 | System | Integration point | Write mode |
 |---|---|---|
-| ARCADE | the `run_parallel --mode shared` workspace | `working_tree`: the file is edited in place, and agents see it immediately |
+| ARCADE | a worktree holding the merge of every agent's latest visible version (`ArcadeTarget`) | each edit becomes a new version of the agents that own the file, and is published, verified and pulled like any other |
+| shared baseline | the `run_parallel --mode shared` workspace | `working_tree`: the file is edited in place, and agents see it immediately |
 | STORM | the single working tree shared by all engineers | `working_tree` |
 | CAID | the main repo branch that engineer branches merge into | `commit`: the change is committed on that branch and reaches engineers through merges and resets |
 
-Isolated mode refuses faults because it has no integration point until the very end. When the
-ARCADE checkpoint system lands, it only needs to supply its own `Target` (see `arcade_faults/target.py`).
+Isolated mode refuses faults because it has no integration point until the very end.
+
+**ARCADE** (`arcade_bench/recovery/fault_target.py`, details in [RECOVERY.md](RECOVERY.md#michelas-fault-injection-on-arcade))
+has no shared tree, so its `Target` builds one:
+- **Probes** see a worktree that merges each agent's latest version that is visible: not withdrawn,
+  and verified if pulls wait for verification. A task's status is its hidden test on its own agent's
+  version. Activity triggers (lines in `table.py`) read every agent's worktree.
+- **Edits** go to the agents that own the file: the most upstream agents whose work changed it
+  (`utils.py` is A's; `table.py` is B's and C's), or A if nobody has touched it yet. An owner that
+  has published gets a new version, which is verified and reaches consumers through pulls. An owner
+  that has not published gets the edit in its worktree, with a notice.
 
 ### Running
 
@@ -270,6 +280,7 @@ From `bench/`, using ARCADE's venv:
 ../.venv/bin/python validate_tasks.py
 ../.venv/bin/python -m pytest -q test_faults.py
 ../.venv/bin/python -m arcade_faults.run run --system caid --fault all --dry-run
+../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --dry-run   # scripted ARCADE agents (T1)
 
 # Zero cost, needs Docker: probes and injection inside each system's real image, as its own user.
 # Run this after any change to arcade_faults/ and before paid STORM/CAID runs.
@@ -278,6 +289,7 @@ From `bench/`, using ARCADE's venv:
 
 # Live runs. --fault all runs the control first. Fault runs refuse to start without a control.
 ../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --model anthropic/claude-sonnet-5-5
+../.venv/bin/python -m arcade_faults.run run --system shared --fault all --model anthropic/claude-sonnet-5-5
 ../.venv/bin/python -m arcade_faults.run run --system storm  --fault all --model anthropic/claude-sonnet-5-5
 ../.venv/bin/python -m arcade_faults.run run --system caid   --fault all --model anthropic/claude-sonnet-5-5
 ../.venv/bin/python -m arcade_faults.run compare --model anthropic/claude-sonnet-5-5
@@ -290,9 +302,10 @@ From `bench/`, using ARCADE's venv:
   with `[INVALID]` and the first probe error, rather than reporting the fault as "not triggered".
 - A seed that already has a result is skipped, so rerunning a command resumes the matrix.
 - `--seeds N` adds seeds. `--cost-limit` caps cost per ARCADE agent (default $1.50).
-- `--interval` sets the probe interval: 5 s for ARCADE (its runs take 1–2 minutes) and 15 s
-  for STORM and CAID by default. Results record it as `probe_interval_s`.
-- You can also inject directly: use `run_parallel --mode shared --fault <id>` for ARCADE, or set
+- `--interval` sets the probe interval: 5 s for ARCADE and the shared baseline (their runs take
+  1–2 minutes) and 15 s for STORM and CAID by default. Results record it as `probe_interval_s`.
+- You can also inject directly: use `run_arcade --fault <id>` for ARCADE,
+  `run_parallel --mode shared --fault <id>` for the shared baseline, or set
   `ARCADE_FAULT`, `ARCADE_FAULT_OUT` and `ARCADE_OUTPUT_DIR` before calling `run_arcade.sh` for
   STORM or CAID.
 
@@ -325,5 +338,8 @@ From `bench/`, using ARCADE's venv:
   that were rewritten in place.
 - **CAID worktrees.** CAID engineers' unmerged worktrees count toward activity triggers but not
   toward the probed integration state.
+- **ARCADE dry run.** `--dry-run` with `--system arcade` runs the scripted T1 agents, which react
+  to verification (A repairs its own code), so it shows the mechanism, not a live model. ARCADE's
+  verifier uses the hidden tests, an oracle that STORM and CAID do not have.
 - **Single seed.** One seed is enough to show large differences, such as recovered vs. not
   recovered. Small differences in excess cost or delay need more seeds.

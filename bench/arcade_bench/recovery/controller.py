@@ -50,7 +50,7 @@ from pathlib import Path
 from minisweagent.exceptions import FormatError, InterruptAgentFlow
 
 from .baselines import RECOVERY_STRATEGIES
-from .checkpoint import GitCheckpointStore, delete_refs
+from .checkpoint import GitCheckpointStore, commit_with_file, delete_refs, git_run
 from .environment import ExchangeEnvironment, _obs
 from .events import Checkpoint, FaultKind, RollbackPlan
 from .exchange import GitExchange
@@ -83,6 +83,11 @@ def write_json(path: Path, value) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(value, indent=1, default=str))
     os.replace(tmp, path)
+
+
+# A rollback truncates the conversation and resets the files, so it goes first. An injected change is merged
+# into whatever the rollback left, and notices come last so that nothing erases them.
+DIRECTIVE_ORDER = {"rollback": 0, "absorb": 1}
 
 
 @dataclass
@@ -160,6 +165,8 @@ class RecoveryController:
         self.verify_errors: list[str] = []
         self._cv = threading.Condition(threading.RLock())
         self._verifying: set[str] = set()
+        self.injections: list[dict] = []  # outside changes (fault injection) and their merges into worktrees
+        self._view: tuple[tuple | None, str] = (None, "")  # (visible versions, their merge)
         self._queue: queue.Queue = queue.Queue()
         self._worker: threading.Thread | None = None
 
@@ -253,7 +260,7 @@ class RecoveryController:
         )
 
     def _apply_directives(self, slot: _Slot) -> bool:
-        """Rollbacks first, then notices. Returns whether anything was applied.
+        """Rollbacks first, then injected changes, then notices. Returns whether anything was applied.
 
         A rollback truncates the conversation, so a notice delivered before it would be erased. One example
         is a fix-forward request that was pending when the process died, followed by the restart's own
@@ -262,9 +269,11 @@ class RecoveryController:
         applied = bool(slot.directives)
         while slot.directives:
             pending, slot.directives = slot.directives, []
-            for kind, payload in sorted(pending, key=lambda d: d[0] != "rollback"):
+            for kind, payload in sorted(pending, key=lambda d: DIRECTIVE_ORDER.get(d[0], len(DIRECTIVE_ORDER))):
                 if kind == "rollback":
                     self._rollback(slot, payload["checkpoint"], payload.get("notice"), payload.get("kind", "rollback"))
+                elif kind == "absorb":
+                    self._absorb(slot, payload, notify=True)
                 else:
                     self._reopen_if_exited(slot.agent)
                     self._append_notice(slot, payload["kind"], payload["text"])
@@ -353,14 +362,19 @@ class RecoveryController:
             pub = self.exchange.publish(agent_id, slot.worktree)
             self._checkpoint(slot, "post-publish")
             text = f"Published {pub.version}. Files changed from the base commit: {', '.join(pub.paths) or 'none'}."
-            if self.verifier is not None and self.verifier.should_check(agent_id):
-                self._verifying.add(pub.version)
-                self._ensure_worker()
-                self._queue.put(pub.version)
+            if self._queue_verification(agent_id, pub.version):
                 text += " It is being verified."
             self._persist()
             self._cv.notify_all()
             return _obs(text)
+
+    def _queue_verification(self, agent_id: str, version: str) -> bool:
+        if self.verifier is None or not self.verifier.should_check(agent_id):
+            return False
+        self._verifying.add(version)
+        self._ensure_worker()
+        self._queue.put(version)
+        return True
 
     def pull(self, agent_id: str, producer: str) -> tuple[dict, list[str]]:
         with self._cv:
@@ -429,6 +443,14 @@ class RecoveryController:
                 self._persist()
                 self._cv.notify_all()
 
+    def drain(self, timeout_s: float = 300.0) -> bool:
+        """Wait until no verification is outstanding. Returns False on timeout."""
+        deadline = time.monotonic() + timeout_s
+        with self._cv:
+            while self._verifying and time.monotonic() < deadline:
+                self._cv.wait(timeout=1.0)
+            return not self._verifying
+
     def stop(self) -> None:
         if self._worker is not None and self._worker.is_alive():
             self._queue.put(None)
@@ -485,6 +507,131 @@ class RecoveryController:
                              "at_detection": at_detection, "detected_at": time.time()})
         self._persist()
         self._cv.notify_all()
+
+    # ---- outside changes (Michela's fault injection; see fault_target.py) ----------------------
+    def visible_versions(self) -> dict[str, str]:
+        """Each agent's version that a pull would deliver now.
+
+        A withdrawn version is never visible, and in gate mode neither is one that is still being verified (pulls
+        wait for it). The previous version stays visible meanwhile.
+        """
+        with self._cv:
+            visible = {}
+            for a in self.slots:
+                pubs = [p for p in self.log.publishes(a) if p.version not in self.log.blocked
+                        and not (self.verification == "gate" and p.version in self._verifying)]
+                if pubs:
+                    visible[a] = max(pubs, key=lambda p: p.seq).version
+            return visible
+
+    def integration_view(self, deps: dict[str, list[str]]) -> str:
+        """The visible versions of every agent, merged; a version that does not merge cleanly is left out.
+
+        Cached until the set of visible versions changes.
+        """
+        with self._cv:
+            visible = self.visible_versions()
+            key = tuple(sorted(visible.items()))
+            if key != self._view[0]:
+                order = list(self.slots)
+                sinks = [a for a in order if not any(a in deps.get(b, ()) for b in order)]
+                commit, _ = self.exchange.integrate_commit(order, sinks, latest=visible, skip="all")
+                self._view = (key, commit)
+            return self._view[1]
+
+    def owners(self, path: str, deps: dict[str, list[str]]) -> list[str]:
+        """Who an outside change to ``path`` lands on.
+
+        The most upstream agents that have changed ``path``, in their latest version or in their worktree (work
+        in progress); the DAG's sources if nobody has. Agents downstream of an owner get the change through it.
+        """
+        def upstream(a: str) -> set[str]:
+            seen, todo = set(), list(deps.get(a, ()))
+            while todo:
+                d = todo.pop()
+                if d not in seen:
+                    seen.add(d)
+                    todo.extend(deps.get(d, ()))
+            return seen
+
+        def changed(a: str) -> bool:
+            pub = self.log.latest_unblocked_version(a)
+            if pub is not None and path in pub.paths:
+                return True
+            return bool(git_run(self.slots[a].worktree, "status", "--porcelain", "--", path).stdout.strip())
+
+        touched = {a for a in self.slots if changed(a)}
+        owners = {a for a in touched if not upstream(a) & touched}
+        return sorted(owners or {a for a in self.slots if not deps.get(a)})
+
+    def inject(self, action: dict, apply, *, deps: dict[str, list[str]], build_dir: Path) -> dict:
+        """A change made from outside the run to code that agents publish (fault injection).
+
+        For each owner of ``action["file"]`` (see :meth:`owners`), ``apply(directory)`` edits that file as it is in
+        the owner's latest unblocked version, or at the base commit if the owner has not published. The change is
+        merged into the owner's worktree, and if the owner has published, the result also becomes its next
+        version, verified like any publish. (An owner that has not published shares the change with its next
+        publish, as part of its own work.) Returns a ``repo_ops.py``-style ``{"status", "detail"}``.
+        """
+        path = action["file"]
+        with self._cv:
+            outcomes: dict[str, dict] = {}
+            for owner in self.owners(path, deps):
+                built_on = self.log.latest_unblocked_version(owner)
+                base = self.exchange.commits[built_on.version] if built_on else self.exchange.base
+                work = Path(build_dir) / f"{owner}-{len(self.injections)}"
+                (work / path).parent.mkdir(parents=True, exist_ok=True)
+                original = git_run(self.repo, "show", f"{base}:{path}")
+                if original.returncode == 0:
+                    (work / path).write_text(original.stdout)
+                res = apply(work)
+                outcomes[owner] = {"status": res.get("status", "error"), "detail": res.get("detail", ""),
+                                   "built_on": built_on.version if built_on else None}
+                if res.get("status") != "applied":
+                    continue
+                commit = commit_with_file(self.repo, base, path, work / path,
+                                          self.dir / "exchange" / f"index-inject-{owner}",
+                                          f"arcade: outside change to {path}")
+                version = None
+                if built_on is not None:
+                    pub = self.exchange.publish_commit(owner, commit)
+                    version = outcomes[owner]["version"] = pub.version
+                    outcomes[owner]["verified"] = self._queue_verification(owner, version)
+                payload = {"base": base, "theirs": commit, "version": version, "file": path}
+                slot = self.slots[owner]
+                if slot.state == "parked":  # not stepping: merge it now, without waking the agent
+                    self._absorb(slot, payload, notify=False)
+                elif slot.state != "exited":
+                    slot.directives.append(("absorb", payload))
+            statuses = {o["status"] for o in outcomes.values()}
+            status = ("applied" if "applied" in statuses else "already_applied" if statuses == {"already_applied"}
+                      else next((s for s in statuses if s not in ("applied", "already_applied")), "error"))
+            entry = {"at": time.time(), "file": path, "type": action.get("type"), "status": status,
+                     "outcomes": outcomes}
+            self.injections.append(entry)
+            self._persist()
+            self._cv.notify_all()
+            detail = "; ".join(f"{a}: {o.get('version') or ('worktree only' if o['status'] == 'applied' else o['status'])}"
+                               + (f" ({o['detail']})" if o["detail"] else "") for a, o in outcomes.items())
+            return {"status": status, "detail": detail}
+
+    def _absorb(self, slot: _Slot, payload: dict, notify: bool) -> None:
+        """Merge an injected version of this agent's code into its worktree."""
+        changed, conflicts = self.exchange.merge_into(slot.worktree, payload["base"], payload["theirs"],
+                                                      f"index-absorb-{slot.agent_id}")
+        if self.on_files_changed is not None:
+            self.on_files_changed(slot.agent_id, "outside_change")
+        self.injections.append({"at": time.time(), "absorbed": payload["version"] or payload["file"], "agent": slot.agent_id,
+                                "changed": list(changed), "conflicts": list(conflicts)})
+        if notify:
+            self._reopen_if_exited(slot.agent)
+            now = (f" Your latest version is now {payload['version']}." if payload["version"] else "")
+            text = (f"ARCADE: {payload['file']} was changed from outside this run.{now} The change was merged into "
+                    f"your workspace (files changed: {', '.join(changed) or 'none'}).")
+            if conflicts:
+                text += (f"\nMERGE CONFLICT in: {', '.join(conflicts)}. Resolve every <<<<<<< ======= >>>>>>> block, "
+                         "then run the tests.")
+            self._append_notice(slot, "outside_change", text)
 
     # ---- running an agent --------------------------------------------------------------------
     def run_agent(self, agent_id: str, task: str, *, resume: bool = False) -> dict:

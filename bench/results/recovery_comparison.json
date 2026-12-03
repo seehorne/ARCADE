@@ -118,6 +118,7 @@
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 36,
       "extra_steps": 9,
       "steps_by_agent": {
@@ -139,7 +140,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 7.185,
+      "wall_s": 9.929,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -156,6 +157,7 @@
       "strategy": "no_cascade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 36,
       "extra_steps": 9,
       "steps_by_agent": {
@@ -177,7 +179,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 7.245,
+      "wall_s": 9.87,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -194,6 +196,7 @@
       "strategy": "time_cut",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 43,
       "extra_steps": 16,
       "steps_by_agent": {
@@ -221,7 +224,7 @@
         "C",
         "D"
       ],
-      "wall_s": 7.609,
+      "wall_s": 10.338,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -238,6 +241,7 @@
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 49,
       "extra_steps": 22,
       "steps_by_agent": {
@@ -265,7 +269,7 @@
         "C",
         "D"
       ],
-      "wall_s": 8.34,
+      "wall_s": 10.475,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -280,8 +284,9 @@
     {
       "scenario": "T1",
       "strategy": "forward_only",
-      "pass": false,
-      "tasks_passed": 0,
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 2,
       "steps": 31,
       "extra_steps": 4,
       "steps_by_agent": {
@@ -303,7 +308,7 @@
         "B"
       ],
       "over": [],
-      "wall_s": 4.774,
+      "wall_s": 5.904,
       "faults": 1,
       "verifications": 1,
       "injected": [
@@ -320,6 +325,7 @@
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 42,
       "extra_steps": 15,
       "steps_by_agent": {
@@ -342,7 +348,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 10.237,
+      "wall_s": 15.097,
       "faults": 1,
       "verifications": 6,
       "injected": [
@@ -357,8 +363,9 @@
     {
       "scenario": "T2",
       "strategy": "no_cascade",
-      "pass": false,
-      "tasks_passed": 0,
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 1,
       "steps": 36,
       "extra_steps": 9,
       "steps_by_agent": {
@@ -382,7 +389,7 @@
         "D"
       ],
       "over": [],
-      "wall_s": 7.331,
+      "wall_s": 9.931,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -399,6 +406,7 @@
       "strategy": "time_cut",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 48,
       "extra_steps": 21,
       "steps_by_agent": {
@@ -425,7 +433,7 @@
       "over": [
         "C"
       ],
-      "wall_s": 11.326,
+      "wall_s": 16.518,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -442,6 +450,7 @@
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 54,
       "extra_steps": 27,
       "steps_by_agent": {
@@ -468,7 +477,7 @@
       "over": [
         "C"
       ],
-      "wall_s": 12.015,
+      "wall_s": 17.739,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -483,8 +492,9 @@
     {
       "scenario": "T2",
       "strategy": "forward_only",
-      "pass": false,
-      "tasks_passed": 0,
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 2,
       "steps": 31,
       "extra_steps": 4,
       "steps_by_agent": {
@@ -507,7 +517,7 @@
         "D"
       ],
       "over": [],
-      "wall_s": 6.35,
+      "wall_s": 8.852,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -524,6 +534,7 @@
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 42,
       "extra_steps": 15,
       "steps_by_agent": {
@@ -549,7 +560,7 @@
         "B",
         "D"
       ],
-      "wall_s": 9.603,
+      "wall_s": 15.234,
       "faults": 1,
       "verifications": 6,
       "injected": [
@@ -566,6 +577,7 @@
       "strategy": "no_cascade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 36,
       "extra_steps": 9,
       "steps_by_agent": {
@@ -589,7 +601,7 @@
       "over": [
         "B"
       ],
-      "wall_s": 6.865,
+      "wall_s": 10.362,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -606,6 +618,7 @@
       "strategy": "time_cut",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 48,
       "extra_steps": 21,
       "steps_by_agent": {
@@ -634,7 +647,7 @@
         "C",
         "D"
       ],
-      "wall_s": 11.263,
+      "wall_s": 16.605,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -651,6 +664,7 @@
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 54,
       "extra_steps": 27,
       "steps_by_agent": {
@@ -679,7 +693,7 @@
         "C",
         "D"
       ],
-      "wall_s": 11.813,
+      "wall_s": 17.805,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -696,6 +710,7 @@
       "strategy": "forward_only",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 31,
       "extra_steps": 4,
       "steps_by_agent": {
@@ -715,7 +730,7 @@
       "rolled_back": [],
       "missed": [],
       "over": [],
-      "wall_s": 6.501,
+      "wall_s": 8.92,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -732,6 +747,7 @@
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 27,
       "extra_steps": 1,
       "steps_by_agent": {
@@ -753,7 +769,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 3.473,
+      "wall_s": 4.332,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -769,6 +785,7 @@
       "strategy": "restart_agent",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 29,
       "extra_steps": 3,
       "steps_by_agent": {
@@ -790,7 +807,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 3.862,
+      "wall_s": 4.35,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -806,6 +823,7 @@
       "strategy": "restart_all",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 37,
       "extra_steps": 11,
       "steps_by_agent": {
@@ -834,7 +852,7 @@
         "C",
         "D"
       ],
-      "wall_s": 123.871,
+      "wall_s": 124.504,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -850,6 +868,7 @@
       "strategy": "arcade",
       "pass": true,
       "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 27,
       "extra_steps": 1,
       "steps_by_agent": {
@@ -871,7 +890,7 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 3.194,
+      "wall_s": 3.753,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -887,50 +906,7 @@
       "strategy": "restart_agent",
       "pass": true,
       "tasks_passed": 4,
-      "steps": 44,
-      "extra_steps": 18,
-      "steps_by_agent": {
-        "A": 11,
-        "B": 12,
-        "C": 12,
-        "D": 9
-      },
-      "extra_by_agent": {
-        "A": 4,
-        "B": 6,
-        "C": 6,
-        "D": 2
-      },
-      "discarded_steps": 18,
-      "clean_extra_steps": 14,
-      "rolled_back": [
-        "A",
-        "B",
-        "C",
-        "D"
-      ],
-      "missed": [],
-      "over": [
-        "B",
-        "C",
-        "D"
-      ],
-      "wall_s": 5.607,
-      "faults": 1,
-      "verifications": 0,
-      "injected": [
-        {
-          "agent": "A",
-          "step": 4,
-          "kind": "exception"
-        }
-      ]
-    },
-    {
-      "scenario": "T5",
-      "strategy": "restart_all",
-      "pass": true,
-      "tasks_passed": 4,
+      "stale_tests": 0,
       "steps": 45,
       "extra_steps": 19,
       "steps_by_agent": {
@@ -959,7 +935,52 @@
         "C",
         "D"
       ],
-      "wall_s": 5.958,
+      "wall_s": 6.868,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "A",
+          "step": 4,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T5",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 44,
+      "extra_steps": 18,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 12,
+        "C": 12,
+        "D": 9
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 6,
+        "C": 6,
+        "D": 2
+      },
+      "discarded_steps": 18,
+      "clean_extra_steps": 14,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "C",
+        "D"
+      ],
+      "wall_s": 7.517,
       "faults": 1,
       "verifications": 0,
       "injected": [
