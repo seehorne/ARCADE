@@ -38,6 +38,7 @@ In T1, T2 and T3, C pulls only the correct A@v1, so C is clean.
 from __future__ import annotations
 
 import shlex
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,7 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
         self.script = list(script)
         self.branches = dict(branches or {})
         self._calls = 0
+        self.pace_s = 0.0  # seconds to "think" before each step (fault-injection runs)
 
     def next_step(self, messages: list[dict]) -> Step:
         start, kind = 0, None
@@ -68,6 +70,8 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
         return active[n] if n < len(active) else ("Done.", SUBMIT)
 
     def query(self, messages: list[dict], **kwargs) -> dict:
+        if self.pace_s:
+            time.sleep(self.pace_s)
         thought, command = self.next_step(messages)
         self._calls = max(self._calls, len(messages)) + 1  # unique tool-call ids, also after a resume
         return _turn(self._calls, thought, command)

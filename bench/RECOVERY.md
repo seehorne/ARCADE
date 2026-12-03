@@ -1,7 +1,8 @@
 # Part 3: Recovery (the `arcade` mode)
 
 **Owner:** Ruiqi. **Branch:** `part-3-ruiqi`, built on top of `part-1`.
-**Status:** works end to end on TinyDB with scripted agents, at zero cost. Not yet run with a real LLM.
+**Status:** works end to end on TinyDB with scripted agents, at zero cost, including Michela's fault injection.
+Not yet run with a real LLM.
 
 This page is for teammates who have not looked at Part 3 yet. The first half covers what Part 3 does, what is
 finished, and how to try it in a few minutes. The second half is reference material.
@@ -15,7 +16,8 @@ finished, and how to try it in a few minutes. The second half is reference mater
 - [Results](#results)
 - Reference: [code map](#code-map), [changes to shared files](#changes-to-files-owned-by-others),
   [scenarios and faults](#scenarios-and-fault-injection), [strategies](#strategies),
-  [harness integration](#how-it-plugs-into-the-harness), [durability](#durability-resuming-after-the-process-dies),
+  [Michela's faults on ARCADE](#michelas-fault-injection-on-arcade), [harness integration](#how-it-plugs-into-the-harness),
+  [durability](#durability-resuming-after-the-process-dies),
   [recovery model](#recovery-model-in-brief)
 - [Questions for the team](#questions-for-the-team) and [known limitations](#known-limitations)
 
@@ -42,7 +44,7 @@ Part 3 adds a third mode, `arcade`. It keeps the isolation and adds two things.
      Python process dies, `--resume` continues the run from disk.
 
 On TinyDB, `arcade` gets the final product right in all five scenarios. Every comparison strategy loses to it in at
-least one scenario, either by getting the product wrong or by redoing more work. In one scenario a simpler strategy
+least one scenario, either by leaving wrong work behind or by redoing more work. In one scenario a simpler strategy
 is cheaper than `arcade`; see [Results](#results).
 
 ## How Part 3 fits with Parts 1 and 2
@@ -106,7 +108,7 @@ on real TinyDB code. The steps below come from the event log of an actual run.
 
 The run takes 36 model steps instead of 27 (+9). For comparison, restarting everyone costs +22, and rolling everyone
 back to before the bad publish costs +16. Fixing A without rolling B back is cheaper, but it leaves B's snapshot
-test wrong, so the product fails.
+test wrong. That test now fails, although the graded product passes.
 
 ## What is done
 
@@ -120,12 +122,13 @@ test wrong, so the product fails.
 | `arcade` mode | Runs the four TinyDB tasks like `run_parallel`, with the same output layout and the Part 1 tracker | `run_arcade.py`, `tracking.py` | `test_run_arcade.py`, `test_tracking.py` |
 | Comparison strategies | Five strategies for bad code and three for crashes, all on the same harness | `baselines.py`, `compare_recovery.py` | `test_baselines.py`, `test_scenarios.py` |
 | Fault injection | One-shot bad-code and crash injection in all three modes (arcade, isolated, shared) | `faults.py` | `test_faults.py` |
+| Michela's faults on ARCADE | A `Target` that maps her six faults onto the exchange: probes see the merged visible versions, and edits become versions of the file's owners | `fault_target.py`, `controller.py` | `test_fault_target.py` |
 | Scenarios | Five scripted TinyDB scenarios, zero cost | `scripted.py` | `test_scenarios.py` |
 | Resume after the process dies | Durable state on disk, then `--resume RUN_DIR` | `controller.py`, `run_arcade.py` | `test_resume.py` |
 | Part 2 snapshot reader | Failed tasks, DAG descendants, and a recovery order ranked by Part 1's cost metrics | `snapshot_adapter.py` | `test_snapshot_adapter.py` |
 
-All 58 Part 3 tests pass. The 32 existing bench tests (`test_tracker.py`, `test_manager.py`, `test_parallel.py`)
-also still pass.
+All 66 Part 3 tests pass. The 41 other bench tests (`test_tracker.py`, `test_manager.py`, `test_parallel.py`,
+`test_faults.py`) also still pass.
 
 ## Not done yet
 
@@ -157,7 +160,7 @@ key.
 # The full comparison: every scenario x strategy, plus the baselines with the same fault (about 7 min)
 ../.venv/bin/python -m arcade_bench.recovery.compare_recovery     # writes results/recovery_comparison.md
 
-# Tests (58, about 2 min). Add test_tracker.py test_manager.py test_parallel.py for the whole bench.
+# Tests (66, about 8 min). Add test_tracker.py test_manager.py test_parallel.py test_faults.py for the whole bench.
 ../.venv/bin/python -m pytest -q recovery_tests
 
 # Live run with the same model and limits as the baselines (needs an API key; not tried yet)
@@ -181,17 +184,21 @@ The full tables, including discarded steps, clean agents' extra work, and missed
 [results/recovery_comparison.md](results/recovery_comparison.md).
 
 Each cell gives two things:
-- whether the final integrated product passes (all four hidden tests plus regression, snapshot tests included);
+- whether the work is right: **ok** means the final product passes grading (the four hidden tests plus the original
+  suite) and no snapshot test an agent wrote is left failing. A strategy that skips a needed rollback still passes
+  grading, because the producer's fix reaches the product at the final integration. What stays wrong is the
+  consumer's own snapshot test, computed from the broken upstream code. These are counted as **stale tests**
+  (Michela's `grade()` reports them under `agent_tests` and leaves them out of the grade);
 - the extra model steps over a fault-free run, which takes 27 steps for T1 to T3 and 26 for T4 and T5.
 
 | Strategy | T1 caught early | T2 caught late | T3 harmless bug | T4 crash before publish | T5 crash after publish |
 |---|---|---|---|---|---|
-| **arcade** | pass, +9 | pass, +15 | pass, +15 | pass, +1 | pass, +1 |
-| no_cascade | pass, +9 | **fail** (missed D) | pass, +9 | | |
-| time_cut | pass, +16 | pass, +21 | pass, +21 | | |
-| restart_all | pass, +22 | pass, +27 | pass, +27 | pass, +11 | pass, +19 |
-| forward_only | **fail** (B's work stays wrong) | **fail** | pass, **+4** | | |
-| restart_agent | | | | pass, +3 | pass, +18 |
+| **arcade** | ok, +9 | ok, +15 | ok, +15 | ok, +1 | ok, +1 |
+| no_cascade | ok, +9 | **1 stale test** (D's), +9 | ok, +9 | | |
+| time_cut | ok, +16 | ok, +21 | ok, +21 | | |
+| restart_all | ok, +22 | ok, +27 | ok, +27 | ok, +11 | ok, +18 |
+| forward_only | **2 stale tests** (B's, and D's built on B's), +4 | **2 stale tests** (B's and D's), +4 | ok, **+4** | | |
+| restart_agent | | | | ok, +3 | ok, +19 |
 
 The same fault, injected into A's `flatten` in the two baselines:
 
@@ -204,14 +211,15 @@ The same fault, injected into A's `flatten` in the two baselines:
 - **isolated:** the final integration fails even without a fault (1/4), because every agent re-implements its
   prerequisites. ARCADE shares versions and integrates 4/4.
 - **shared:** it has no recovery, so one bad `flatten` leaves 0/4. ARCADE recovers to 4/4.
-- **no_cascade:** wrong when a fault is caught late (T2). D's own snapshot test stays wrong, because D is never
-  rolled back.
-- **forward_only:** wrong whenever a consumer's own work was built on the bug (T1, T2).
+- **no_cascade:** leaves wrong work when a fault is caught late (T2). D's own snapshot test stays wrong, because D is
+  never rolled back.
+- **forward_only:** leaves wrong work whenever a consumer's own work was built on the bug (T1, T2). It is cheap
+  (+4) because it redoes nothing.
 - **time_cut:** always correct, but redoes clean work. In T1 it costs +16 instead of +9, and C redoes 5 steps it did
   not need to.
 - **restart_all:** correct, but the most expensive.
 - **restart_agent:** when an agent crashes after publishing (T5), restarting its task withdraws its version, so
-  everyone who built on it restarts too (+18). ARCADE resumes from the checkpoint after the publish (+1).
+  everyone who built on it restarts too (+19). ARCADE resumes from the checkpoint after the publish (+1).
 
 **Where ARCADE loses (T3):** if the bug does not affect anything the consumers built, rolling them back is wasted
 work. forward_only (+4) and no_cascade (+9) beat ARCADE (+15) there. This is the price of deciding taint per
@@ -240,6 +248,7 @@ harness.
 | `snapshot_adapter.py` | Reads the Part 2 manager snapshot |
 | `run_arcade.py` | The `arcade` mode entry point (`--scripted`, `--strategy`, `--kill`, `--resume`) |
 | `faults.py` | One-shot fault and crash injection for all three modes |
+| `fault_target.py` | The `Target` for Michela's `arcade_faults` (see [below](#michelas-fault-injection-on-arcade)) |
 | `scripted.py` | The scripted agents and the five scenarios |
 | `compare_recovery.py` | Runs every scenario under every strategy, plus the baselines, and writes `results/` |
 
@@ -248,6 +257,9 @@ harness.
 - `run_parallel.py` (Ellie): an optional `agent_hooks` argument, 4 lines. It is used to inject the same fault into
   the baselines. With the default `None`, behaviour is unchanged.
 - `README.md` (repo root) and `bench/README.md`: a short pointer to this page.
+- `arcade_faults/run.py` (Michela): `--system arcade` now runs ARCADE itself through `ArcadeTarget`. The old
+  shared-directory path is kept as `--system shared`. `--dry-run` with `arcade` runs the scripted agents.
+  `bench/README.md`'s "Where faults land" table says the same.
 - `requirements.txt`: one line, `hypothesis`, for the planner's property tests.
 
 `tracker.py` and `manager.py` are untouched.
@@ -286,6 +298,66 @@ C's specs. Every strategy gets the same rule.
 | T4 | B crashes before it publishes | B | A, C, D |
 | T5 | A crashes after B and C built on its published version | A | B, C, D |
 
+## Michela's fault injection on ARCADE
+
+Michela's `arcade_faults` lands the same six faults (`P1`, `P2`, `W1`, `W2`, `I1`, `I2`; see [README.md](README.md#fault-injection))
+on every system through a `Target`. A Target answers three questions: where the integration point is, how to
+probe it, and how to edit code there. ARCADE has no shared directory, so `recovery/fault_target.py` maps each
+question onto the exchange. The injector itself is unchanged.
+
+| The injector needs | `ArcadeTarget` gives it |
+|---|---|
+| An integration point to probe | `workspaces/fault-integration/`, a worktree rewritten before each probe with the merge of every agent's latest *visible* version: not withdrawn and, under `gate`, already verified. A version that does not merge cleanly with the ones before it is left out. Before D publishes, B's and C's `table.py` conflict; resolving that is D's task. |
+| Task status | Each task's hidden test, run on its own agent's latest visible version. Each verdict is cached per version. |
+| Activity triggers (for example, lines added to `table.py`) | Every agent's worktree as well, so a trigger can fire on unpublished work |
+| An edit | A change to the agents that own the file (below) |
+
+**Who an edit lands on.** The owners are the most upstream agents whose latest version or worktree changed the
+file. `utils.py` is A's. `table.py` is B's and C's, and D is downstream of both. If nobody has touched the file
+yet, the owners are the DAG's sources (A). For each owner:
+- the file is taken from its latest version, or from the base commit, and the edit is applied;
+- the change is merged into the owner's worktree, and the agent gets an `outside_change` notice at its next step;
+- if the owner has published, the change also becomes its next version (for example, `A@v3`). That version is
+  verified and pulled like any other.
+
+So an injected fault is handled like a bad publish. P1 breaks `flatten`, so it becomes a version of A that fails
+verification. ARCADE withdraws it, and A fixes forward. The churn faults (I1, I2) become new versions that
+consumers pull.
+
+```bash
+# One fault, with the scripted T1 agents (about 40 s)
+../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T1 --fault P1_list_flatten \
+    --fault-interval 0.2 --fault-time-scale 0.02 --pace 1.5
+
+# Every fault through Michela's runner, with her metrics
+../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --dry-run
+```
+
+With `--fault`, the scenario's own fault is turned off, and every publish is verified. The run records each edit,
+and the versions it made, in `result.json` under `fault.injections`. The injector's files are in `fault/`. A fault
+run cannot be resumed with `--resume`.
+
+**Dry-run results** (one seed). ARCADE runs the scripted T1 agents. The shared baseline is Michela's emulation,
+which lands oracle patches on a timer:
+
+| Fault | ARCADE: tasks | ARCADE: how it ended | Shared baseline: tasks |
+|---|---|---|---|
+| none (control) | 4/4 | | 4/4 |
+| P1 `flatten` expands lists | 4/4 | withdrawn by verification; never visible at the integration point (0 tasks broken) | 1/4 |
+| P2 `flatten` ignores `sep` | 4/4 | same | 3/4 |
+| W1 P1, then restored | 4/4 | same, before the injector's restore | 4/4 (the injector restored it) |
+| W2 conflicting rewrite | 4/4 | landed in B's and C's unpublished work, which they then published | 2/4 |
+| I1 churn in `table.py` | 4/4 | hard task D finished 3.9 s later than the control | 3/4 |
+| I2 churn in `utils.py` | 4/4 | D finished 2.3 s later | 4/4 |
+
+Before drawing conclusions from this table, note:
+- ARCADE's verifier is the hidden tests, an oracle (see [Questions](#questions-for-the-team), item 6).
+- The scripted A repairs `flatten` when told its version failed. A live model would have to work out the fix.
+- The emulated shared baseline has no agents that react to the fault.
+- Final integration leaves out a producer's latest version if it conflicts with the sink's version, and lists it
+  under `integration.skipped`. In I1 this drops the last chore edits to `table.py` from the product, which shows
+  up as `lost_lines`. Grades are unaffected, and none of the T1–T5 runs in [Results](#results) has such a conflict.
+
 ## Strategies
 
 The strategies (`recovery/baselines.py`) are simulated approximations of how each kind of system recovers. They
@@ -306,15 +378,17 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 | `InstrumentedAgent.step_hooks` | Before every step, in the agent's thread:<br>• apply pending recovery, rollbacks before notices;<br>• wait while held behind an upstream fix;<br>• take a step-boundary checkpoint;<br>• save the conversation, then the controller state.<br>Every publish also gets a checkpoint right after it. |
 | The agent's `env` | `ExchangeEnvironment` wraps `RecordingEnvironment` and handles `arcade-publish` and `arcade-pull <TASK>` in-process. Every other command passes through unchanged. Intercepted commands appear in `env.commands` with `"arcade": true`. |
 | `agent.run` | `controller.run_agent` replaces it.<br>• After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task.<br>• An exception is treated as a crash and recovered by the strategy's crash planner, at most twice per agent. |
-| Verification | `HiddenTestVerifier` grades each new version's whole upstream closure with `tasks.grade`, which runs the hidden tests plus regression (snapshot tests included). It blames the earliest failing version, and runs on a background worker outside the controller lock.<br>• `gate` (default): a pull waits until the producer's latest version is verified.<br>• `optimistic`: versions can be pulled at once, and recovery cleans up afterwards. |
+| Verification | `HiddenTestVerifier` grades each new version's whole upstream closure with `tasks.grade`, which runs the hidden tests plus the original suite at the base commit. It blames the earliest failing version, and runs on a background worker outside the controller lock.<br>• `gate` (default): a pull waits until the producer's latest version is verified.<br>• `optimistic`: versions can be pulled at once, and recovery cleans up afterwards. |
 | Part 1 tracker → Part 2 manager | The tracker stays the manager's only source of state events. `tracking.TrackerBridge` maps waiting pulls, holds and parked agents to `tracker.waiting_on_agent(...)`, and calls `finish()` only when the whole run is quiescent. It also absorbs files written by pulls and restores (`observer.end(observer.begin())`), so they are not credited to the agent's next command. |
 | Manager snapshot | `ManagerView` reads `snapshot.json` (schema v1): failed tasks, DAG descendants, a recovery order ranked by Part 1's cost and token metrics, and the task-level redo set. |
-| Final product | `GitExchange.integrate` merges the sink's latest version, then every producer's latest version as a final pull. A producer's fix therefore reaches the product even when its consumers were never rolled back. Strategies that skip rollback fail only when a consumer's *own* work is wrong. |
+| Final product | `GitExchange.integrate` merges the sink's latest version, then every producer's latest version as a final pull. A producer's fix therefore reaches the product even when its consumers were never rolled back. Strategies that skip rollback leave only the consumer's *own* work wrong: its snapshot tests (counted as stale tests).<br>A producer version that conflicts with the sink's version is left out and listed under `integration.skipped`. This happens only with injected churn (I1). |
 
 ## Durability: resuming after the process dies
 
-Every agent step saves its conversation, `steps.json` and `commands.json`. Then the controller atomically rewrites
-`recovery/state.json`: the event log, versions, pending recovery directives, holds, and verifier results.
+Every agent step atomically saves its conversation, `steps.json` and `commands.json`. Then the controller atomically
+rewrites `recovery/state.json`: the event log, versions, pending recovery directives, holds, and verifier results. An agent
+that is rolled back and then held saves both before it starts waiting, because the other agents keep rewriting
+`state.json` while it waits, and that file must never be ahead of the conversation.
 `--resume RUN_DIR` rebuilds the run from these files:
 
 - **Agents.** An agent that had submitted, with nothing pending, parks again. An agent with a recovery already
@@ -322,12 +396,22 @@ Every agent step saves its conversation, `steps.json` and `commands.json`. Then 
   so a withdrawn publish would still cascade correctly.
 - **Manager.** The old journal moves to `manager.pre-crash-N/` and is replayed into a fresh manager. States that
   were open are closed as `interrupted`.
-- **Trackers.** They continue the same `states.jsonl`, with their counters carried over.
+- **Trackers.** They continue the same `states.jsonl`, with their counters carried over. A tracker hands each event
+  to the manager before it writes the event to its own log, so a kill between the two leaves the log one event
+  short. The resume first appends whatever the manager journal has and the log lacks, including the `interrupted`
+  closures, marked `"restored_from": "manager_journal"`. The two then agree again.
 - **Verifications** that were in flight are queued again.
+- **Torn lines.** A kill in the middle of appending to `events.jsonl` or `states.jsonl` can leave a half-written
+  last line. The resume drops it (and cuts it from `states.jsonl`, which keeps growing).
 
 `test_resume.py` kills a run with `os._exit` in the middle of a recovery, then resumes it. It checks that the run
-passes, that A still fixes forward, and that no event is rejected. Manual kills at B:6, A:7, D:2 and C:3 all
-resumed to a passing run as well.
+passes, that A still fixes forward, that no event is rejected, and that every agent's `states.jsonl` matches the
+manager journal again, with no state left open. A second kill lands while B is held after its rollback, and checks
+that B's discarded steps are counted once.
+
+Beyond the unit tests, the whole process was killed at every second step of every agent in T1–T5 (95 points) and
+resumed. Every run passed, matched the logs above, rolled back only the agent that was restored, never withdrew a
+version, and each agent discarded at most one more step than without the kill.
 
 ## Recovery model in brief
 
@@ -361,10 +445,14 @@ resumed to a passing run as well.
    - **Complexity delta.** It compares touched files with the base commit, so for a file an agent both pulled into
      and edited, it includes the pulled code.
    - **Arcade commands.** `arcade-publish` and `arcade-pull` are not counted in `commands`.
-4. **Fault injection** (*Marilyn*).
-   - `recovery/faults.py` covers bad code in all three modes, and both in-process and whole-process crashes. Should
-     the harness adopt it, or do you have your own plan?
-   - Which further TinyDB faults should we add?
+4. **Fault injection** (*Michela*).
+   - Your `arcade_faults` now runs on ARCADE through `ArcadeTarget`. Part 3 keeps `recovery/faults.py` for T1–T5,
+     because comparing recovery strategies needs the fault at an exact point (right before A's second publish),
+     plus crashes. Is it fine to keep both?
+   - In ARCADE, a consumer gets a producer's newer version only when it pulls again. It is not told when a
+     producer publishes a version that is not a fix, such as I1's chore edits to `table.py`. Should consumers be
+     notified, or pull automatically? Either one would change the T1–T5 numbers: in T1, for example, C would pick
+     up A@v2.
 5. **Priority metrics** (*Michela, Marilyn*). The recovery order ranks the work at stake by Part 1's `cost_usd`, then
    `tokens_total` (and `estimated_lost_cost`, if anyone reports it). Should complexity or DAG position weigh in?
 6. **Verification policy.**
@@ -384,6 +472,8 @@ resumed to a passing run as well.
 - **Resume caveats.**
   - Part 1 line counts from the state interval that was open when the process died are lost.
   - An agent that the manager had already marked `done` cannot be reopened after a resume.
+- **Michela's faults on ARCADE** have only been run dry, with the scripted T1 agents and the oracle verifier.
+  A fault run cannot be resumed after the process dies.
 - **Paths must not contain `:`.** The harness puts the workspace on `PYTHONPATH`, and a colon splits it.
 - **Hold timeout.** A held agent is released when its producer gives up (parks without republishing), or after
   `wait_timeout_s`.

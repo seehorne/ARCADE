@@ -46,6 +46,16 @@ def snapshot_commit(worktree: Path, index_file: Path, message: str) -> str:
     return git(worktree, "commit-tree", tree, "-p", "HEAD", "-m", message)
 
 
+def commit_with_file(repo: Path, base: str, path: str, source: Path, index_file: Path, message: str) -> str:
+    """A child of ``base`` whose tree is ``base``'s with ``path`` replaced by the contents of ``source``."""
+    env = {"GIT_INDEX_FILE": str(Path(index_file).resolve())}
+    blob = git(repo, "hash-object", "-w", str(Path(source).resolve()))
+    git(repo, "read-tree", f"{base}^{{tree}}", env=env)
+    git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+    tree = git(repo, "write-tree", env=env)
+    return git(repo, "commit-tree", tree, "-p", base, "-m", message)
+
+
 def write_tree(worktree: Path, treeish: str) -> None:
     """Make the worktree's files match ``treeish`` exactly. HEAD and the real index end up as they were."""
     git(worktree, "read-tree", "--reset", "-u", f"{treeish}^{{tree}}")

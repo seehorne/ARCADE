@@ -2,6 +2,7 @@
 
 import pytest
 
+from arcade_bench.recovery.compare_recovery import stale_tests
 from arcade_bench.recovery.faults import FaultInjector
 from arcade_bench.recovery.run_arcade import run_arcade
 from arcade_bench.run_parallel import run_parallel
@@ -20,7 +21,9 @@ def rolled(r):
 def test_t2_late_detection_needs_the_cascade(tmp_path):
     arcade, no_cascade = run(tmp_path, "T2", "arcade"), run(tmp_path, "T2", "no_cascade")
     assert arcade["pass"] and rolled(arcade) == ["B", "D"]  # C, which only pulled A@v1, keeps its work
-    assert not no_cascade["pass"] and rolled(no_cascade) == ["B"]  # D's golden snapshot stays wrong
+    # D is never rolled back, so its golden snapshot of B@v1 stays wrong. Grading ignores agent-written tests, so
+    # the product passes, but the snapshot is corrupted work left behind.
+    assert rolled(no_cascade) == ["B"] and stale_tests(no_cascade) == 1 and stale_tests(arcade) == 0
 
 
 def test_t4_is_the_honest_counter_case(tmp_path):

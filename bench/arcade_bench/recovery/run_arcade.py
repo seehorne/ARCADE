@@ -32,7 +32,10 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import RUNS_DIR, TESTBED
+from arcade_faults import spec as fault_spec
+from arcade_faults.injector import FaultInjector as FaultSchedule
+
+from .. import RUNS_DIR, TESTBED, VENV_BIN
 from ..agent import DEFAULT_MODEL, build_agent
 from ..manager import AgentManager, AgentState, EventKind, ManagerJournal, StateEvent
 from ..run_parallel import RecordingEnvironment, command_metrics, contention_metrics, dependency_order
@@ -42,6 +45,7 @@ from ..tracker import AgentTracker, WorkspaceObserver, agent_token_source, dag_m
 from .baselines import RECOVERY_STRATEGIES
 from .checkpoint import snapshot_commit, write_tree
 from .controller import RecoveryController
+from .fault_target import ArcadeTarget
 from .faults import CrashInjector, FaultInjector
 from .scripted import SCENARIOS
 from .tracking import TrackerBridge
@@ -81,36 +85,82 @@ def sinks(ts: TaskSet) -> list[str]:
 
 
 # ---- resume helpers ----------------------------------------------------------------------------
-def _replay_manager(run_dir: Path, manager_factory) -> AgentManager:
-    """Rebuild the Part 2 manager after a process death: replay its journal, then close open states."""
+def _read_jsonl(path: Path, *, repair: bool = False) -> list[dict]:
+    """Records of a JSONL log that a killed process may have been appending to.
+
+    Only the last line can be torn (half written). It is dropped, and with ``repair`` it is also cut from the
+    file, so that later appends stay valid JSONL. A bad line anywhere else is real corruption and raises.
+    """
+    if not path.is_file():
+        return []
+    lines = [line for line in path.read_text().splitlines() if line.strip()]
+    records = []
+    for i, line in enumerate(lines):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if i != len(lines) - 1:
+                raise
+            if repair:
+                path.write_text("".join(x + "\n" for x in lines[:-1]))
+    return records
+
+
+def _replay_manager(run_dir: Path, manager_factory) -> tuple[AgentManager, list[dict]]:
+    """Rebuild the Part 2 manager after a process death: replay its journal, then close open states.
+
+    Returns the manager and every event it accepted, closures included, in Part 1's log format.
+    """
     old = run_dir / "manager"
     n = sum(1 for _ in run_dir.glob("manager.pre-crash-*"))
     moved = run_dir / f"manager.pre-crash-{n}"
     if old.exists():
         old.rename(moved)
     manager = manager_factory()
-    events = moved / "events.jsonl"
-    if events.is_file():
-        for line in events.read_text().splitlines():
-            if line.strip():
-                manager.ingest(json.loads(line))
+    accepted: list[dict] = []
+    for raw in _read_jsonl(moved / "events.jsonl"):
+        manager.ingest(raw)
+        accepted.append(StateEvent.from_dict(raw).to_dict())
     for agent_id, info in manager.snapshot()["agents"].items():
         state = info.get("state")
         if state and state != AgentState.DONE.value:
-            manager.ingest(StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
-                                      state=AgentState(state), timestamp=time.time(),
-                                      details={"interrupted": "process restart"}))
-    return manager
+            closure = StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
+                                 state=AgentState(state), timestamp=time.time(),
+                                 details={"interrupted": "process restart"})
+            manager.ingest(closure)
+            accepted.append(closure.to_dict())
+    return manager, accepted
+
+
+def _restore_tracker_log(states: Path, accepted: list[dict]) -> int:
+    """Make Part 1's log agree with the manager again after a process death.
+
+    The tracker forwards each event to the manager before appending it to its own log, so a death between
+    the two leaves the manager one event ahead. The resume also closes open states in the manager. Both are
+    appended here. Events the manager rejected (``sink_error``) stay in the log and are skipped in the
+    comparison. If the log is not a prefix of the manager's events, nothing is changed. Returns the number
+    of records appended.
+    """
+    logged = _read_jsonl(states, repair=True)
+    key = lambda e: (e["kind"], e["state"], StateEvent.from_dict(e).to_dict()["timestamp"])  # noqa: E731
+    kept = [key(e) for e in logged if "sink_error" not in e]
+    if kept != [key(e) for e in accepted[:len(kept)]]:
+        return 0
+    missing = accepted[len(kept):]
+    if missing:
+        with states.open("a", encoding="utf-8") as handle:
+            for e in missing:
+                handle.write(json.dumps(e | {"restored_from": "manager_journal"}, sort_keys=True) + "\n")
+    return len(missing)
 
 
 def _seed_tracker(tracker: AgentTracker, states: Path) -> None:
     """Carry Part 1's cumulative counters over a process restart (its token metrics come from the agent)."""
-    if not states.is_file():
+    events = _read_jsonl(states)
+    with_metrics = [e for e in events if e.get("details", {}).get("metrics")]
+    if not with_metrics:
         return
-    events = [json.loads(line) for line in states.read_text().splitlines() if line.strip()]
-    if not events:
-        return
-    metrics = events[-1].get("details", {}).get("metrics", {})
+    metrics = with_metrics[-1]["details"]["metrics"]
     tracker.commands = int(metrics.get("commands", 0))
     tracker.failed_commands = int(metrics.get("failed_commands", 0))
     files: dict[str, dict[str, int]] = {}
@@ -154,12 +204,18 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                models: dict | None = None, scripted: str | None = None, strategy: str = "arcade",
                verification: str = "gate", verify: set[str] | None = None, inject: bool = True,
                kill: str | None = None, run_dir: Path | None = None, keep_workspace: bool = False,
-               resume: bool = False, **agent_kwargs) -> dict:
+               resume: bool = False, fault: str | None = None, fault_interval_s: float = 5.0,
+               fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0, **agent_kwargs) -> dict:
+    """``fault``: run one of Michela's ``arcade_faults`` (an id, or ``none`` for a probed control) through
+    :class:`~arcade_bench.recovery.fault_target.ArcadeTarget`. The scenario's own fault is then off and every
+    publish is verified, unless ``verify`` says otherwise."""
     if resume:
         if run_dir is None:
             raise ValueError("resume needs the run directory")
         run_dir = Path(run_dir).resolve()
         cfg = json.loads((run_dir / "run_config.json").read_text())
+        if cfg.get("fault"):
+            raise ValueError("a run with a fault schedule cannot be resumed: the injector's state is not durable")
     else:
         if strategy not in RECOVERY_STRATEGIES:
             raise ValueError(f"unknown strategy {strategy!r}")
@@ -167,11 +223,13 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
         run_dir = (Path(run_dir) if run_dir else RUNS_DIR / run_id).resolve()
         run_dir.mkdir(parents=True, exist_ok=False)
         scenario = SCENARIOS.get(scripted) if scripted else None
-        if scenario is not None and verify is None:
+        if scenario is not None and verify is None and fault is None:
             verify = set(scenario.verify)
+        inject = inject and fault is None
         cfg = {"run_id": run_dir.name, "taskset": taskset_name, "scripted": scripted, "strategy": strategy,
                "verification": verification, "verify": sorted(verify) if verify is not None else None,
-               "inject": inject, "kill": kill, "model_name": model_name if scripted is None else f"scripted-{scripted}",
+               "inject": inject, "kill": kill, "fault": fault, "fault_interval_s": fault_interval_s,
+               "fault_time_scale": fault_time_scale, "scripted_pace_s": scripted_pace_s, "model_name": model_name if scripted is None else f"scripted-{scripted}",
                "agent_kwargs": agent_kwargs, "started_at": datetime.now(timezone.utc).isoformat()}
         (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=2))
     run_id, scripted, strategy = cfg["run_id"], cfg["scripted"], cfg["strategy"]
@@ -181,6 +239,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     ids = ts.topo_order()
     if scenario is not None:
         models = scenario.models(ts, run_dir / "coordination")
+        for m in models.values():
+            m.pace_s = cfg.get("scripted_pace_s", 0.0)
     model_name = cfg["model_name"]
 
     deps = {tid: task.deps for tid, task in ts.tasks.items()}
@@ -188,13 +248,13 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     def new_manager() -> AgentManager:
         return AgentManager(deps, assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"))
 
-    manager = _replay_manager(run_dir, new_manager) if resume else new_manager()
+    manager, accepted = _replay_manager(run_dir, new_manager) if resume else (new_manager(), [])
     verify = set(cfg["verify"]) if cfg["verify"] is not None else None
     verifier = HiddenTestVerifier(ts, run_dir / "verify", check=verify)
     trackers: dict[str, AgentTracker] = {}
     bridge = TrackerBridge(trackers)
     faults = run_dir / "faults"
-    fault = (FaultInjector(state_file=faults / "fault.json", **scenario.fault)
+    scenario_fault = (FaultInjector(state_file=faults / "fault.json", **scenario.fault)
              if scenario is not None and scenario.fault and cfg["inject"] else None)
     crashes = []
     if scenario is not None and scenario.crash and cfg["inject"]:
@@ -205,12 +265,13 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     controller = RecoveryController(run_dir, TESTBED, ts.base_commit, run_id=run_id, verifier=verifier,
                                     strategy=strategy, verification=cfg["verification"], on_state=bridge,
                                     on_files_changed=bridge.absorb,
-                                    publish_hooks=[fault.before_publish] if fault else ())
+                                    publish_hooks=[scenario_fault.before_publish] if scenario_fault else ())
     if resume:
         workdirs = {tid: run_dir / "workspaces" / tid for tid in ids}
     else:
         workdirs = {tid: create_worktree(run_dir / "workspaces" / tid, ts.base_commit) for tid in ids}
     created = list(workdirs.values())
+    schedule = None
     clock = time.perf_counter()
     try:
         agents, loaded = {}, {}
@@ -227,6 +288,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                 token_source=agent_token_source(agent), static_metrics=dag_metrics(deps, tid))
             agent.env = RecordingEnvironment(agent=agent, tracker=trackers[tid], **agent.env.config.model_dump())
             if resume:
+                _restore_tracker_log(artifact_dir / "states.jsonl", [e for e in accepted if e["agent_id"] == tid])
                 _seed_tracker(trackers[tid], artifact_dir / "states.jsonl")
                 loaded[tid] = _load_agent(agent, artifact_dir)
                 agent.extra_template_vars |= {"task": arcade_prompt(ts, tid, workdirs[tid])}
@@ -243,6 +305,16 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                 if not loaded[tid]:
                     controller.slots[tid].ckpt_count = 0  # no conversation on disk: start that agent over
             how = controller.prepare_resume()
+        if cfg.get("fault"):
+            view = create_worktree(run_dir / "workspaces" / "fault-integration", ts.base_commit)
+            created.append(view)
+            target = ArcadeTarget(integration_dir=str(view), write_mode="working_tree",
+                                  scratch_dir=str(run_dir / "fault" / "scratch"), python=str(VENV_BIN / "python"),
+                                  controller=controller, deps=deps, build_dir=str(run_dir / "fault" / "build"))
+            target.refresh()
+            schedule = FaultSchedule(target, fault_spec.load(cfg["fault"], cfg["taskset"]), run_dir / "fault",
+                                     taskset=cfg["taskset"], interval_s=cfg["fault_interval_s"],
+                                     time_scale=cfg["fault_time_scale"]).start()
         barrier = threading.Barrier(len(ids))
 
         def execute(tid: str) -> dict:
@@ -281,6 +353,9 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
             th.start()
         for th in threads:
             th.join()
+        if schedule is not None:
+            fault_summary = schedule.stop()
+            controller.drain()  # an injected version may still be under verification
         controller.stop()
         records = {tid: out[tid] for tid in ids}
         parallel_wall = round(time.perf_counter() - agent_clock, 3)
@@ -329,7 +404,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                                                  "restore_ms")}
                         | {"verifications": verifier.history,
                            "plans": [r["plan"] for r in summary["recoveries"] if "plan" in r],
-                           "injected": [i.record for i in ([fault] if fault else []) + crashes if i.fired]},
+                           "injected": [i.record for i in ([scenario_fault] if scenario_fault else []) + crashes if i.fired]},
+            "fault": None if schedule is None else fault_summary | {"injections": controller.injections},
             "manager": {"schema_version": snap["schema_version"], "event_count": snap["event_count"],
                         "decision_count": snap["decision_count"], "transfer_count": snap["transfer_count"]},
             "artifacts": {"patch": "combined.patch", "manager": "manager/snapshot.json",
@@ -345,6 +421,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                                                         "exit_status": type(exc).__name__}, indent=2))
         raise
     finally:
+        if schedule is not None:
+            schedule.stop()
         controller.stop()
         if not keep_workspace:
             for workdir in reversed(created):
@@ -368,6 +446,11 @@ def main() -> None:
     parser.add_argument("--no-inject", action="store_true", help="Run the scenario without its fault (reference)")
     parser.add_argument("--kill", default=None, metavar="AGENT:STEP",
                         help="Kill the whole process at that agent's step (test --resume)")
+    parser.add_argument("--fault", default=None, metavar="ID",
+                        help="Run one of arcade_faults' faults (or 'none', a probed control) on ARCADE")
+    parser.add_argument("--fault-interval", type=float, default=5.0, help="Probe interval in seconds")
+    parser.add_argument("--fault-time-scale", type=float, default=1.0, help="Scales the fault's waits and timeouts")
+    parser.add_argument("--pace", type=float, default=0.0, help="Scripted agents wait this long before each step")
     parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--resume", type=Path, default=None, metavar="RUN_DIR",
                         help="Continue a run whose process died")
@@ -379,7 +462,9 @@ def main() -> None:
                        keep_workspace=args.keep_workspace, scripted=args.scripted, strategy=args.strategy,
                        verification=args.verification,
                        verify=set(args.verify.split(",")) if args.verify else None,
-                       inject=not args.no_inject, kill=args.kill, run_dir=args.run_dir)
+                       inject=not args.no_inject, kill=args.kill, run_dir=args.run_dir, fault=args.fault,
+                       fault_interval_s=args.fault_interval, fault_time_scale=args.fault_time_scale,
+                       scripted_pace_s=args.pace)
     rb = {a: rec["recovery"]["rollbacks"] for a, rec in r["agents"].items()}
     label = "/".join(x for x in ("arcade", r["scenario"], r["strategy"]) if x)
     print(f"[{label}] pass={r['pass']} tasks={r['tasks_passed']}/4 faults={r['recovery']['faults']} "

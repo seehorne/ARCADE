@@ -64,16 +64,34 @@ class GitExchange:
         pub = self.available(producer)
         if pub is None:
             return None
-        ours = snapshot_commit(worktree, self.store_dir / f"index-pull-{agent}", f"arcade pre-pull {agent}")
+        changed, conflicts = self.merge_into(worktree, self._merge_base(agent, producer), self.commits[pub.version],
+                                             f"index-pull-{agent}")
+        return PullResult(self.log.record_pull(agent, pub.version, producer), conflicts, changed)
+
+    def merge_into(self, worktree: Path, base: str, theirs: str, index: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Three-way merge ``theirs`` into the worktree's files against ``base``. Returns (changed, conflicts).
+
+        Conflicts stay in the files as markers. HEAD and the index are not touched.
+        """
+        ours = snapshot_commit(worktree, self.store_dir / index, "arcade pre-merge")
         res = git_run(self.repo, "merge-tree", "--write-tree", "--name-only", "--no-messages",
-                      f"--merge-base={self._merge_base(agent, producer)}", ours, self.commits[pub.version])
+                      f"--merge-base={base}", ours, theirs)
         if res.returncode not in (0, 1):  # 1 means "merged, with conflicts"
             raise RuntimeError(f"git merge-tree failed: {res.stderr.strip()}")
         tree, *rest = res.stdout.splitlines()
         conflicts = tuple(line for line in rest if line.strip())
         changed = tuple(git(self.repo, "diff", "--name-only", ours, tree).splitlines())
         write_tree(worktree, tree)
-        return PullResult(self.log.record_pull(agent, pub.version, producer), conflicts, changed)
+        return changed, conflicts
+
+    def publish_commit(self, agent: AgentId, commit: str) -> Publish:
+        """Record ``commit`` as ``agent``'s next version (a change made outside the agent's worktree)."""
+        self._counter[agent] += 1
+        vid = f"{agent}@v{self._counter[agent]}"
+        git(self.repo, "update-ref", f"{self.namespace}/{agent}/v{self._counter[agent]}", commit)
+        self.commits[vid] = commit
+        paths = git(self.repo, "diff", "--name-only", self.base, commit).splitlines()
+        return self.log.record_publish(agent, vid, paths)
 
     def _merge(self, ours: str, theirs: str, base: str) -> tuple[str, list[str]]:
         res = git_run(self.repo, "merge-tree", "--write-tree", "--name-only", "--no-messages",
@@ -102,12 +120,42 @@ class GitExchange:
         consumers were never rolled back. That is fair to strategies that skip rollback: they fail only when a
         consumer's *own* work is wrong.
         """
-        latest = {a: p.version for a in order if (p := self.log.latest_unblocked_version(a)) is not None}
-        start = [latest[s] for s in sinks if s in latest]
-        commit, conflicts = self.base, []
-        for v in start:
-            commit, found = self._merge(commit, self.commits[v], self.base)
-            conflicts += found
+        commit, info = self.integrate_commit(order, sinks, skip="refresh")
+        write_tree(worktree, commit)
+        return info
+
+    def integrate_commit(self, order: list[AgentId], sinks: list[AgentId],
+                         latest: dict[AgentId, VersionId] | None = None,
+                         skip: str = "none") -> tuple[str, dict]:
+        """:meth:`integrate` without a worktree. ``latest`` picks each agent's version (default: latest unblocked).
+
+        ``skip`` leaves a version that does not merge cleanly out, instead of leaving conflict markers, and lists
+        it under ``skipped``: ``"refresh"`` for the final pulls of producers, ``"all"`` for sink versions too.
+        Nobody is left to resolve a conflict in a final pull, so the final integration uses ``"refresh"``: a
+        producer's later version that conflicts with what its consumers built is reported, not merged half-way.
+        The integration point of fault injection uses ``"all"`` (before D publishes, B's and C's ``table.py``
+        changes conflict, and resolving them is D's task).
+        """
+        if skip not in ("none", "refresh", "all"):
+            raise ValueError(f"skip must be none, refresh or all, not {skip!r}")
+        if latest is None:
+            latest = {a: p.version for a in order if (p := self.log.latest_unblocked_version(a)) is not None}
+        conflicts: list[str] = []
+        skipped: list[VersionId] = []
+
+        def merge(commit: str, version: VersionId, base: str, refresh: bool) -> str:
+            merged, found = self._merge(commit, self.commits[version], base)
+            if found and (skip == "all" or (skip == "refresh" and refresh)):
+                skipped.append(version)
+                return commit
+            conflicts.extend(found)
+            return merged
+
+        commit, start = self.base, []
+        for v in (latest[s] for s in sinks if s in latest):
+            commit = merge(commit, v, self.base, refresh=False)
+            if v not in skipped:
+                start.append(v)
         contained: dict[AgentId, Publish] = {}
         pubs = {p.version: p for p in self.log.events if isinstance(p, Publish)}
         for v in start:
@@ -123,12 +171,15 @@ class GitExchange:
             if have is not None and have.version == latest[a]:
                 continue
             base = self.commits[have.version] if have is not None else self.base
-            commit, found = self._merge(commit, self.commits[latest[a]], base)
-            conflicts += found
-            refreshed.append({"agent": a, "from": have.version if have else None, "to": latest[a]})
-        write_tree(worktree, commit)
-        return {"policy": "sink versions, then every producer's latest version as a final pull",
+            commit = merge(commit, latest[a], base, refresh=True)
+            if latest[a] not in skipped:
+                refreshed.append({"agent": a, "from": have.version if have else None, "to": latest[a]})
+        info = {"policy": "sink versions, then every producer's latest version as a final pull"
+                          + ("" if skip == "none" else f" (skipping {skip} versions that conflict)"),
                 "versions": start, "refreshed": refreshed, "conflicts": sorted(set(conflicts))}
+        if skip != "none":
+            info["skipped"] = skipped
+        return commit, info
 
     def to_state(self) -> dict:
         return {"commits": dict(self.commits), "counter": dict(self._counter)}

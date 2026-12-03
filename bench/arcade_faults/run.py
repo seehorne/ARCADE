@@ -3,6 +3,7 @@
 From bench/ (ARCADE's venv):
     ../.venv/bin/python -m arcade_faults.run run --system storm --fault all --model anthropic/claude-sonnet-5-5
     ../.venv/bin/python -m arcade_faults.run run --system caid --fault P1_list_flatten --dry-run
+    ../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --dry-run   # scripted ARCADE agents
     ../.venv/bin/python -m arcade_faults.run compare --model anthropic/claude-sonnet-5-5
 
 Each run writes runs/faults/<model>/<system>/<fault>/seed<k>/:
@@ -35,10 +36,12 @@ SYSTEM_ROOTS = {
     "storm": BENCH / "STORM-bench" / "STORM",
     "caid": BENCH.parents[1] / "CAID",
 }
-SYSTEMS = ("arcade", "storm", "caid")
+# arcade: ARCADE itself (Part 3: versioned exchange, verification, recovery), through its own Target in
+# arcade_bench/recovery/fault_target.py. shared: the shared-directory baseline (run_parallel --mode shared).
+SYSTEMS = ("arcade", "shared", "storm", "caid")
 # Probe interval per system. ARCADE runs finish in 1-2 minutes, so it is probed more often to
 # see enough progress events; a probe itself takes ~3 s, which bounds how low this can go.
-DEFAULT_INTERVAL_S = {"arcade": 5.0, "storm": 15.0, "caid": 15.0}
+DEFAULT_INTERVAL_S = {"arcade": 5.0, "shared": 5.0, "storm": 15.0, "caid": 15.0}
 
 
 def model_dir(model: str) -> str:
@@ -57,13 +60,27 @@ def find_control(model: str, system: str) -> dict | None:
 
 # ------------------------------------------------------------------ live runs
 
-def run_arcade(fault: str, out: Path, model: str, cost_limit: float, interval_s: float) -> tuple[dict, Path]:
+def run_arcade(fault: str, out: Path, model: str | None, cost_limit: float, interval_s: float,
+               **scripted) -> tuple[dict, Path]:
+    """ARCADE's own arcade mode. With ``scripted`` (a dry run), zero-cost scripted agents instead of ``model``."""
+    sys.path.insert(0, str(BENCH))
+    from arcade_bench.recovery.run_arcade import run_arcade as run_arcade_mode
+
+    result = run_arcade_mode(**({"model_name": model, "cost_limit": cost_limit} if not scripted else scripted),
+                             run_dir=out / "system_run", fault=fault, fault_interval_s=interval_s)
+    record = metrics.normalize_arcade(result)
+    if scripted:
+        record |= {"system": "arcade-dryrun", "model": "scripted"}
+    return record, out / "system_run" / "fault"
+
+
+def run_shared(fault: str, out: Path, model: str, cost_limit: float, interval_s: float) -> tuple[dict, Path]:
     sys.path.insert(0, str(BENCH))
     from arcade_bench.run_parallel import run_parallel
 
     result = run_parallel("shared", model_name=model, run_dir=out / "system_run", fault=fault,
                           fault_interval_s=interval_s, cost_limit=cost_limit)
-    return metrics.normalize_arcade(result), out / "system_run" / "fault"
+    return metrics.normalize_arcade(result) | {"system": "shared"}, out / "system_run" / "fault"
 
 
 def run_openhands(system: str, fault: str, out: Path, model: str, interval_s: float) -> tuple[dict, Path]:
@@ -89,7 +106,7 @@ def run_openhands(system: str, fault: str, out: Path, model: str, interval_s: fl
 def run_emulated(system: str, fault: str, out: Path, pace_s: float = 4.0) -> tuple[dict, Path]:
     """Emulate a system's integration style locally with oracle patches on a timer.
 
-    storm/arcade: edits land in one shared working tree; caid: each task lands as a commit
+    storm/shared: edits land in one shared working tree; caid: each task lands as a commit
     on the checked-out branch (like a merge). Exercises triggers, actions, commit mode,
     probes, and metrics without an LLM or a container.
     """
@@ -227,10 +244,15 @@ def cmd_run(args) -> int:
                 return 2
             out.mkdir(parents=True, exist_ok=True)
             print(f"[run] {args.system} {fault} seed{seed} -> {out}", flush=True)
-            if args.dry_run:
+            if args.dry_run and args.system == "arcade":
+                record, fault_dir = run_arcade(fault, out, None, 0.0, 0.2, scripted="T1",
+                                               fault_time_scale=0.02, scripted_pace_s=1.5)
+            elif args.dry_run:
                 record, fault_dir = run_emulated(args.system, fault, out)
             elif args.system == "arcade":
                 record, fault_dir = run_arcade(fault, out, args.model, args.cost_limit, args.interval)
+            elif args.system == "shared":
+                record, fault_dir = run_shared(fault, out, args.model, args.cost_limit, args.interval)
             else:
                 record, fault_dir = run_openhands(args.system, fault, out, args.model, args.interval)
             result = metrics.compute(fault_dir, record, control) | {"seed": seed, "run_dir": str(out)}
@@ -302,9 +324,10 @@ def main(argv=None) -> int:
     r.add_argument("--seeds", type=int, default=1)
     r.add_argument("--interval", type=float, default=None,
                    help="probe interval in seconds (default: arcade 5, storm/caid 15)")
-    r.add_argument("--cost-limit", type=float, default=1.5, help="ARCADE only: per agent")
+    r.add_argument("--cost-limit", type=float, default=1.5, help="ARCADE and shared only: per agent")
     r.add_argument("--dry-run", action="store_true",
-                   help="No LLM/Docker: emulate the system's integration style with oracle patches")
+                   help="No LLM/Docker: arcade runs scripted agents; the others emulate their integration "
+                        "style with oracle patches")
     c = sub.add_parser("compare")
     c.add_argument("--model", default="anthropic/claude-sonnet-5-5")
     d = sub.add_parser("check-docker", help="No-LLM check of fault injection inside STORM/CAID images")

@@ -1,8 +1,9 @@
 """Fault detection for published versions, using the harness's own hidden-test grading.
 
 ``HiddenTestVerifier`` grades a version with its task's hidden test and the regression suite
-(``tasks.grade``), in a throwaway worktree checked out at the version's commit. Regression includes
-any tests the agents added, such as golden snapshots. Each version is graded at most once.
+(``tasks.grade``), in a throwaway worktree checked out at the version's commit. Regression is the original
+suite as of the base commit; tests the agents wrote (golden snapshots) do not decide the verdict.
+Each version is graded at most once.
 
 When an agent in ``check`` publishes, :meth:`verify` walks the new version's *upstream closure*, upstream
 first, and blames the earliest failing version. So B's publish failing because of A's broken ``flatten``
