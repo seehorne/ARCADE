@@ -46,8 +46,12 @@ def oracle_model(patch_path) -> DeterministicToolcallModel:
     ])
 
 
-def parallel_oracle_models(ts: TaskSet, mode: str, coordination_dir: Path) -> dict:
-    """Fixtures only: shared commands overlap but apply patches in dependency order."""
+def parallel_oracle_models(ts: TaskSet, mode: str, coordination_dir: Path, pace_s: float = 0.0) -> dict:
+    """Fixtures only: shared commands overlap but apply patches in dependency order.
+
+    `pace_s` delays each shared-mode apply after the first, so fault-injection tests can
+    observe intermediate integration states between tasks.
+    """
     coordination_dir.mkdir(parents=True, exist_ok=True)
     models = {}
     previous = None
@@ -71,7 +75,7 @@ def parallel_oracle_models(ts: TaskSet, mode: str, coordination_dir: Path) -> di
                 )
                 wait = f"python -c {shlex.quote(code)} && "
             command = (
-                f"{wait}sleep 0.1 && git apply {shlex.quote(str(patch))} && "
+                f"{wait}sleep {0.1 + (pace_s if previous is not None else 0)} && git apply {shlex.quote(str(patch))} && "
                 f"touch {shlex.quote(str(coordination_dir / tid))}"
             )
         models[tid] = scripted_model([("Apply reference fixture solutions.", command)])

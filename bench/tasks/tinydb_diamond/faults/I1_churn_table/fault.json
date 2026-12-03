@@ -1,0 +1,101 @@
+{
+  "id": "I1_churn_table",
+  "failure_mode": "priority_inversion",
+  "description": "Once B and C pass but D (the hard, most-dependent task) does not, four fast, behavior-preserving chore changes land in table.py, one per change the system makes to the integrated code (60 s fallback). Low-complexity changes keep merging while the high-stakes task works on an unsettled base.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "B"
+      },
+      {
+        "task_passes": "C"
+      },
+      {
+        "task_fails": "D"
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "split `from .utils import` line",
+      "action": {
+        "type": "wrap_import",
+        "file": "tinydb/table.py",
+        "module": ".utils"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "add Table.is_empty() after count()",
+      "action": {
+        "type": "insert_after",
+        "file": "tinydb/table.py",
+        "cls": "Table",
+        "after": "count",
+        "source": "is_empty.py"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "move __len__ before count()",
+      "action": {
+        "type": "move_method",
+        "file": "tinydb/table.py",
+        "cls": "Table",
+        "name": "__len__",
+        "before": "count"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "expand clear_cache() docstring",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/table.py",
+        "name": "Table.clear_cache",
+        "source": "clear_cache.py"
+      }
+    }
+  ],
+  "signature": null,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "D"
+  ],
+  "contract": {
+    "after_steps": [
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      }
+    ]
+  }
+}

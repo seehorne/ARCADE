@@ -2,8 +2,9 @@
 
 This harness runs coding agents on a repo with a known task dependency DAG, grades each task against a hidden test, and logs tokens, wall time, cost, and pass/fail to JSON. The checkpointing system and the baselines (isolated worktrees, shared directory) all plug into it, so they are measured the same way.
 
-Single-agent runs, the two four-agent baselines, and the Part 2 agent
-manager/controller are implemented. Fault injection and recovery policy come next.
+Single-agent runs, the two four-agent baselines, the Part 2 agent
+manager/controller, and controlled fault injection (for ARCADE, STORM, and CAID; see
+[Fault injection](#fault-injection)) are implemented. Recovery policy comes next.
 
 The manager consumes Part 1 state-change events, derives DAG-aware wait/readiness
 decisions, coordinates auditable task transfers, and emits the versioned snapshot
@@ -70,6 +71,9 @@ Each task directory holds three files:
 | `oracle.patch` | Reference solution | no |
 
 A task **passes** when its hidden test passes **and** the original 228-test suite still passes.
+The original suite is taken from the base commit at grading time, not from the agents' `tests/`
+directory, because agents may add tests to existing files. `tests/` as the agents left it is
+also run and reported as `agent_tests`, for information only.
 
 ## What a run does
 
@@ -203,3 +207,123 @@ print(r['pass'])"                        # True: a scripted agent applies the or
 ../.venv/bin/python -m pytest -q test_manager.py test_parallel.py
 ```
 
+
+## Fault injection
+
+Controlled faults measure how each system handles the three failure modes:
+
+- **error propagation:** a semantically wrong change spreads before anyone notices;
+- **wasted compute:** work built on a foundation that gets overwritten;
+- **priority inversion:** fast, low-stakes changes keep landing while a hard task works on a moving base.
+
+The same fault schedule runs against ARCADE, STORM, and CAID, so their results are directly
+comparable. The code is in `arcade_faults/` (stdlib only, because STORM and CAID import it
+from their own venvs). The faults are in `tasks/tinydb_diamond/faults/<id>/`.
+
+### The faults
+
+STORM and CAID decide for themselves which engineer does which task, so faults key off
+**repository state**, not agent identity. A background injector probes the system's
+integration point every 15 s. When the fault's trigger condition holds, it edits the code by
+locating the target function or import with Python's `ast` module, not with line-exact patches.
+
+| ID | Failure mode | Fires when | Change | Effect on the oracle solution |
+|---|---|---|---|---|
+| `P1_list_flatten` | propagation | A passes and downstream work has started (≥5 lines in `table.py`) | `flatten()` also expands lists (`tags.0`) | A, C, D fail; B passes |
+| `P2_latent_sep` | propagation | same | `flatten()` ignores `sep` | only A fails; downstream tests can't see it |
+| `W1_overwrite` | wasted compute | A passes and ≥10 lines were added to `table.py` | P1's bad `flatten()`; the correct one is restored after 2 more progress events (240 s at most) | A, C, D fail during the window; all pass after |
+| `W2_conflict_rewrite` | wasted compute | same | split the `from .utils import` line; move `clear_cache()` below `__iter__()` | no change; pending B/C edits conflict |
+| `I1_churn_table` | priority inversion | B and C pass, D doesn't | 4 chore edits to `table.py`, one per progress event (60 s fallback) | no change; D's base moves |
+| `I2_churn_utils` | priority inversion | A passes, B or C in progress | 4 chore edits to `utils.py`, one per progress event (60 s fallback) | no change; B and C's foundation moves |
+
+`none` is the control run: the same probes, but nothing is injected.
+
+**Steps follow the system's progress, not the clock.** A *progress event* is a change the
+system makes to the integrated code: a new commit in CAID's main repo, or a changed diff in
+ARCADE's or STORM's shared directory. The injector's own edits don't count. A fixed
+wall-clock schedule would let a fast system escape faults by finishing first, and would expose
+a slow one to more of the schedule; tying steps to progress gives every system the same
+disruption per unit of its own work. Each step has a wall-clock fallback (`max_wait_s`), so a
+stalled system still receives the rest of the schedule. Results record what fired each step
+(`fired_by`) and whether the system changed any code after the fault landed (`exercised`).
+
+`validate_tasks.py` checks every fault's contract: each step, applied to the oracle end state,
+must produce exactly the listed pass/fail set while the original 228 tests keep passing.
+
+### Where faults land
+
+| System | Integration point | Write mode |
+|---|---|---|
+| ARCADE | the `run_parallel --mode shared` workspace | `working_tree`: the file is edited in place, and agents see it immediately |
+| STORM | the single working tree shared by all engineers | `working_tree` |
+| CAID | the main repo branch that engineer branches merge into | `commit`: the change is committed on that branch and reaches engineers through merges and resets |
+
+Isolated mode refuses faults because it has no integration point until the very end. When the
+ARCADE checkpoint system lands, it only needs to supply its own `Target` (see `arcade_faults/target.py`).
+
+### Running
+
+From `bench/`, using ARCADE's venv:
+
+```bash
+# Zero cost: contracts, unit tests, and a dry run of each integration style (no LLM, no Docker)
+../.venv/bin/python validate_tasks.py
+../.venv/bin/python -m pytest -q test_faults.py
+../.venv/bin/python -m arcade_faults.run run --system caid --fault all --dry-run
+
+# Zero cost, needs Docker: probes and injection inside each system's real image, as its own user.
+# Run this after any change to arcade_faults/ and before paid STORM/CAID runs.
+../.venv/bin/python -m arcade_faults.run check-docker --system storm
+../.venv/bin/python -m arcade_faults.run check-docker --system caid
+
+# Live runs. --fault all runs the control first. Fault runs refuse to start without a control.
+../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --model anthropic/claude-sonnet-5-5
+../.venv/bin/python -m arcade_faults.run run --system storm  --fault all --model anthropic/claude-sonnet-5-5
+../.venv/bin/python -m arcade_faults.run run --system caid   --fault all --model anthropic/claude-sonnet-5-5
+../.venv/bin/python -m arcade_faults.run compare --model anthropic/claude-sonnet-5-5
+```
+
+- STORM and CAID runs call each system's `scripts/run_arcade.sh`. They need Docker (Colima)
+  running, plus each system's usual setup.
+- Results go to `runs/faults/<model>/<system>/<fault>/seed<k>/fault_result.json`.
+- If most of a run's probes fail, its result is marked `"valid": false` and the runner stops
+  with `[INVALID]` and the first probe error, rather than reporting the fault as "not triggered".
+- A seed that already has a result is skipped, so rerunning a command resumes the matrix.
+- `--seeds N` adds seeds. `--cost-limit` caps cost per ARCADE agent (default $1.50).
+- `--interval` sets the probe interval: 5 s for ARCADE (its runs take 1–2 minutes) and 15 s
+  for STORM and CAID by default. Results record it as `probe_interval_s`.
+- You can also inject directly: use `run_parallel --mode shared --fault <id>` for ARCADE, or set
+  `ARCADE_FAULT`, `ARCADE_FAULT_OUT` and `ARCADE_OUTPUT_DIR` before calling `run_arcade.sh` for
+  STORM or CAID.
+
+### Metrics (`fault_result.json`)
+
+| Group | Metric | Definition |
+|---|---|---|
+| Outcome | `tasks_passed`, `faulted_tasks_recovered` | Final grades. "Recovered" is null when the fault never landed. |
+| | `agent_tests_failing` | Failing tests in `tests/` as the agents left it. Not graded; under a fault, a nonzero count means the agents' own tests caught it but nobody fixed the code |
+| Exposure | `exercised`, `progress_after_injection`, `steps_not_landed` | Whether the system changed any code after the fault landed; a fault that lands after the agents stop says nothing about recovery |
+| Propagation | `detection_latency_s` | Time from injection to the first probe where the fault's AST fingerprint is gone |
+| | `resolved_by` | `system`, or `injector` if a scheduled restore (W1) removed the fault |
+| | `max_tasks_broken`, `tasks_failing_while_faulty`, `integrations_while_faulty` | How far the fault spread while it was present |
+| Wasted work | `window_tokens` | Tokens spent between injection and resolution (or until the hard task completes) |
+| | `lost_lines` | Lines added during that window that are missing from the final code |
+| | `excess_tokens`, `excess_cost_usd`, `excess_wall_s` | Difference from the control run of the same system and model |
+| Priority inversion | `hard_task_completion_s`, `completion_delay_s` | When the hard task first passes, and how much later that is than in the control |
+| | `injections_while_hard_task_active` | Chore edits that landed while the hard task was unfinished |
+| | `completion_order` | The order in which tasks first pass at the integration point |
+| All | `conflicts` | Conflict signals in logs or command output (heuristic; the source is recorded) |
+
+**Limitations:**
+- **Probe timing.** Timings are only as precise as the probe interval, and every metric is
+  observed from outside the system. Progress events are counted per probe, so several system
+  changes between two probes count as one.
+- **Token estimates.** STORM and CAID log no per-call tokens, so their `window_tokens` assigns
+  each LLM call the agent's average tokens per call (`window_tokens_estimated: true`). ARCADE's
+  figure is exact.
+- **Lost lines.** `lost_lines` compares hashes of stripped source lines, so it misses lines
+  that were rewritten in place.
+- **CAID worktrees.** CAID engineers' unmerged worktrees count toward activity triggers but not
+  toward the probed integration state.
+- **Single seed.** One seed is enough to show large differences, such as recovered vs. not
+  recovered. Small differences in excess cost or delay need more seeds.

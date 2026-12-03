@@ -1,0 +1,67 @@
+{
+  "id": "W2_conflict_rewrite",
+  "failure_mode": "wasted_compute",
+  "description": "Once downstream work has started in table.py, a behavior-preserving rewrite lands exactly where B and C insert their methods: the `from .utils import` line is split one name per line and clear_cache() moves below __iter__(). No task's correctness changes, but pending B/C edits in that region conflict textually and must be redone.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 10
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "split `from .utils import` line",
+      "action": {
+        "type": "wrap_import",
+        "file": "tinydb/table.py",
+        "module": ".utils"
+      }
+    },
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "move clear_cache below __iter__",
+      "action": {
+        "type": "move_method",
+        "file": "tinydb/table.py",
+        "cls": "Table",
+        "name": "clear_cache",
+        "after": "__iter__"
+      }
+    }
+  ],
+  "signature": null,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "B",
+    "C"
+  ],
+  "contract": {
+    "after_steps": [
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      }
+    ]
+  }
+}
