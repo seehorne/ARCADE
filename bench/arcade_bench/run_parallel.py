@@ -178,9 +178,9 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                  model_name: str = DEFAULT_MODEL, models: dict | None = None,
                  scripted: bool = False,
                  run_dir: Path | None = None, keep_workspace: bool = False,
-                 agent_hooks: dict | None = None,
                  fault: str | None = None, fault_interval_s: float = 5.0,
                  fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0,
+                 agent_hooks: dict | None = None,
                  **agent_kwargs) -> dict:
     """``agent_hooks``: optional ``{task_id: [factory(workdir) -> step hook]}``, for fault injection."""
     if mode not in ("isolated", "shared"):
