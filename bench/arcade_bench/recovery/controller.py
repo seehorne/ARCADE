@@ -5,7 +5,8 @@ One controller serves every agent in a run. It plugs into the harness at three p
 1. ``InstrumentedAgent.step_hooks``. Before every step, in the agent's own thread, the hook:
    * applies pending recovery (restore a checkpoint and/or append an ``ARCADE recovery:`` notice);
    * waits while the agent is *held* behind an upstream fix;
-   * takes a step-boundary checkpoint.
+   * takes a step-boundary checkpoint: every step by default, or when the checkpoint scheduler grants one
+     under a budget (``checkpoint_policy``; see ``ckpt_schedule.py``).
    Steps are the natural unit, because between steps the conversation ends with complete tool results and
    no command is writing files. Every publish also gets a checkpoint right after it, so a crash restores
    an agent to *after* its last publish and never cascades to the consumers of that publish.
@@ -53,6 +54,7 @@ from minisweagent.exceptions import FormatError, InterruptAgentFlow
 from ..manager import AgentManager
 from .baselines import RECOVERY_STRATEGIES
 from .checkpoint import GitCheckpointStore, commit_with_file, delete_refs, git_run
+from .ckpt_schedule import BUDGETED, CheckpointScheduler, Weights
 from .environment import ExchangeEnvironment, _obs
 from .events import Checkpoint, Event, FaultKind, Publish, Pull, RollbackPlan
 from .exchange import GitExchange
@@ -102,6 +104,10 @@ class _Slot:
     ckpt_count: int = 0
     steps_since_ckpt: int = 0
     ckpt_this_step: bool = False
+    ckpt_time_s: float = 0.0  # spent taking checkpoints
+    ckpt_by_reason: dict[str, int] = field(default_factory=dict)
+    saved_tokens: float = 0.0  # the agent's tokens at its last checkpoint or restore (unsaved work starts here)
+    saved_steps: int = 0  # len(step_log) at that point
     publishes: int = 0
     rollbacks: int = 0
     discarded_steps: int = 0
@@ -118,7 +124,8 @@ class _Slot:
             "directives": [[k, {**p, "checkpoint": asdict(p["checkpoint"])} if "checkpoint" in p else p]
                            for k, p in self.directives],
             **{k: getattr(self, k) for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps",
-                                             "discarded_tokens", "crashes", "restarts", "notices", "wait_s")},
+                                             "discarded_tokens", "crashes", "restarts", "notices", "wait_s",
+                                             "ckpt_time_s", "ckpt_by_reason")},
         }
 
     def load_state(self, s: dict) -> None:
@@ -127,6 +134,8 @@ class _Slot:
         for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps", "discarded_tokens", "crashes",
                   "restarts", "notices", "wait_s"):
             setattr(self, k, s[k])
+        self.ckpt_time_s = float(s.get("ckpt_time_s", 0.0))  # absent in runs saved before checkpoint scheduling
+        self.ckpt_by_reason = dict(s.get("ckpt_by_reason", {}))
 
 
 class RecoveryController:
@@ -135,7 +144,10 @@ class RecoveryController:
                  verification: str = "gate", checkpoint_every: int = 1, wait_timeout_s: float = 900.0,
                  max_crash_restarts: int = 2, on_state: StateCallback | None = None,
                  on_files_changed: FilesChangedCallback | None = None,
-                 publish_hooks: Iterable[PublishHook] = ()) -> None:
+                 publish_hooks: Iterable[PublishHook] = (), checkpoint_policy: str = "every_step",
+                 checkpoint_budget: float = 0.05, checkpoint_burst_s: float = 1.0,
+                 checkpoint_weights: Weights = Weights(),
+                 work_source: Callable[[str], float] | None = None) -> None:
         if strategy not in RECOVERY_STRATEGIES:
             raise ValueError(f"unknown strategy {strategy!r}; choose from {sorted(RECOVERY_STRATEGIES)}")
         if verification not in ("gate", "optimistic"):
@@ -154,7 +166,21 @@ class RecoveryController:
             else semantic
         self.verifier = verifier
         self.verification = verification
+        # Step checkpoints. Required ones (the first, pre-pull, post-publish) are always taken.
+        # every_step (default) / interval:<k>: unbudgeted. priority / fifo / most_unsaved: a budget shared by all
+        # agents, granted by rank (ckpt_schedule.py; "prioritizing expensive progress").
+        self.checkpoint_policy = checkpoint_policy
+        self.ckpt_sched: CheckpointScheduler | None = None
+        if checkpoint_policy.startswith("interval:"):
+            checkpoint_every = int(checkpoint_policy.split(":", 1)[1])
+        elif checkpoint_policy in BUDGETED:
+            self.ckpt_sched = CheckpointScheduler(checkpoint_policy, budget=checkpoint_budget,
+                                                  burst_s=checkpoint_burst_s, weights=checkpoint_weights)
+        elif checkpoint_policy != "every_step":
+            raise ValueError(f"unknown checkpoint policy {checkpoint_policy!r}")
         self.checkpoint_every = max(1, checkpoint_every)
+        # Tokens an agent has spent so far. Part 1's tracker in run_arcade; the agent's own step log otherwise.
+        self.work_source = work_source
         self.wait_timeout_s = wait_timeout_s
         self.max_crash_restarts = max_crash_restarts
         self.on_state = on_state
@@ -210,6 +236,8 @@ class RecoveryController:
         if slot.state in WAITING_STATES:
             slot.wait_s[slot.state] = round(slot.wait_s.get(slot.state, 0.0) + now - slot._since, 3)
         slot.state, slot._since = state, now
+        if self.ckpt_sched is not None and state in ("held", "parked", "exited"):
+            self.ckpt_sched.withdraw(slot.agent_id)  # not working, so not accruing work to save
         if self.on_state is not None:
             self.on_state(slot.agent_id, state, details or {})
 
@@ -225,7 +253,12 @@ class RecoveryController:
             self._reopen_if_exited(slot.agent)
             self._set_state(slot, "running")
             slot.steps_since_ckpt += 1
-            slot.ckpt_this_step = slot.ckpt_count == 0 or slot.steps_since_ckpt >= self.checkpoint_every
+            if slot.ckpt_count == 0:
+                slot.ckpt_this_step = True
+            elif self.ckpt_sched is None:
+                slot.ckpt_this_step = slot.steps_since_ckpt >= self.checkpoint_every
+            else:
+                slot.ckpt_this_step = self.ckpt_sched.offer(slot.agent_id, *self._unsaved(slot))
             if slot.ckpt_this_step:
                 self._checkpoint(slot, "init" if slot.ckpt_count == 0 else "step")
             self._save_slot(slot)
@@ -240,6 +273,19 @@ class RecoveryController:
         slot.agent.save(getattr(slot.agent.config, "output_path", None))
         self._persist()
 
+    def _tokens(self, slot: _Slot) -> float:
+        return float(self.work_source(slot.agent_id)) if self.work_source is not None else float(_step_tokens(slot.agent))
+
+    def _unsaved(self, slot: _Slot) -> tuple[float, float, int]:
+        """Tokens, working seconds and steps spent since the agent's last checkpoint or restore."""
+        steps = getattr(slot.agent, "step_log", [])[slot.saved_steps:]
+        return (max(0.0, self._tokens(slot) - slot.saved_tokens), sum(s.get("wall_time_s", 0.0) for s in steps),
+                len(steps))
+
+    def _mark_saved(self, slot: _Slot) -> None:
+        slot.saved_tokens = self._tokens(slot)
+        slot.saved_steps = len(getattr(slot.agent, "step_log", []))
+
     def _checkpoint(self, slot: _Slot, reason: str) -> Checkpoint:
         """``pre-pull`` excludes the in-flight assistant message (its actions have not run yet).
 
@@ -251,7 +297,14 @@ class RecoveryController:
         ckpt_id = f"c{slot.ckpt_count:03d}"
         slot.ckpt_count += 1
         slot.steps_since_ckpt = 0
+        t0 = time.perf_counter()
         tree = self.store.snapshot(slot.agent_id, slot.worktree, ckpt_id)
+        took = time.perf_counter() - t0
+        slot.ckpt_time_s += took
+        slot.ckpt_by_reason[reason] = slot.ckpt_by_reason.get(reason, 0) + 1
+        self._mark_saved(slot)
+        if self.ckpt_sched is not None:
+            self.ckpt_sched.charge(slot.agent_id, took, required=reason != "step")
         return self.log.record_checkpoint(
             slot.agent_id, ckpt_id, msg_index=len(agent.messages) - (1 if inflight else 0),
             n_calls=agent.n_calls - (1 if inflight else 0),
@@ -292,6 +345,9 @@ class RecoveryController:
         # limits, and Part 1's cumulative model_calls / cost metrics never go backwards.
         retracted = self.log.retract_after(slot.agent_id, ckpt.seq)  # includes the in-flight step
         self._retract_exchange(retracted)
+        self._mark_saved(slot)  # the work since the checkpoint is gone, so nothing is unsaved
+        if self.ckpt_sched is not None:
+            self.ckpt_sched.withdraw(slot.agent_id)
         slot.rollbacks += 1
         slot.discarded_steps += sum(1 for m in discarded if m.get("role") == "assistant")
         slot.discarded_tokens += sum(_message_tokens(m) for m in discarded if m.get("role") == "assistant")
@@ -811,6 +867,7 @@ class RecoveryController:
         how: dict[str, str] = {}
         with self._cv:
             for a, slot in self.slots.items():
+                self._mark_saved(slot)  # unsaved work is counted afresh from the resume
                 msgs = slot.agent.messages
                 submitted = bool(msgs) and msgs[-1].get("role") == "exit" and \
                     (msgs[-1].get("extra") or {}).get("exit_status") == "Submitted"
@@ -848,8 +905,12 @@ class RecoveryController:
                 "agents": {a: {"rollbacks": s.rollbacks, "discarded_steps": s.discarded_steps,
                                "discarded_tokens": s.discarded_tokens, "crashes": s.crashes,
                                "restarts": s.restarts, "notices": list(s.notices), "checkpoints": s.ckpt_count,
+                               "checkpoints_by_reason": dict(s.ckpt_by_reason),
+                               "checkpoint_s": round(s.ckpt_time_s, 4),
                                "publishes": s.publishes, "wait_s": dict(s.wait_s)}
                            for a, s in self.slots.items()},
+                "checkpoint_policy": self.checkpoint_policy,
+                "checkpoint_schedule": self.ckpt_sched.stats() if self.ckpt_sched is not None else None,
                 "faults": sum(1 for r in self.records if "plan" in r),
                 "recoveries": self.records,
                 "latest_versions": self.latest_versions(),

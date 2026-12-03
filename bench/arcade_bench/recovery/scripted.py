@@ -58,6 +58,7 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
         self.branches = dict(branches or {})
         self._calls = 0
         self.pace_s = 0.0  # seconds to "think" before each step (fault-injection runs)
+        self.tokens_per_step = 0  # reported usage per step (checkpoint scheduling runs); nothing is spent
 
     def next_step(self, messages: list[dict]) -> Step:
         start, kind = 0, None
@@ -74,7 +75,10 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
             time.sleep(self.pace_s)
         thought, command = self.next_step(messages)
         self._calls = max(self._calls, len(messages)) + 1  # unique tool-call ids, also after a resume
-        return _turn(self._calls, thought, command)
+        turn = _turn(self._calls, thought, command)
+        if self.tokens_per_step:
+            turn["extra"]["response"]["usage"]["prompt_tokens"] = self.tokens_per_step
+        return turn
 
 
 # ---- command builders ------------------------------------------------------------------------

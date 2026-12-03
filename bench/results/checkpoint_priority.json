@@ -1,0 +1,666 @@
+{
+ "fleets": {
+  "diamond": {
+   "description": "TinyDB-like diamond. D is the hard task: long steps with a long context, so many tokens per step",
+   "profiles": [
+    {
+     "name": "A",
+     "step_s": 3.0,
+     "step_tokens": 1500,
+     "snapshot_s": 0.08,
+     "share_every": 6
+    },
+    {
+     "name": "B",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "C",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "D",
+     "step_s": 10.0,
+     "step_tokens": 30000,
+     "snapshot_s": 0.15,
+     "share_every": 12
+    }
+   ],
+   "rows": [
+    {
+     "policy": "every_step",
+     "budget": null,
+     "expected_loss_tokens": 0.0,
+     "worst_tokens": 44895,
+     "overhead": 0.08,
+     "per_agent_loss": {
+      "A": 0,
+      "B": 0,
+      "C": 0,
+      "D": 0
+     }
+    },
+    {
+     "policy": "interval:4",
+     "budget": null,
+     "expected_loss_tokens": 14497.4,
+     "worst_tokens": 159820,
+     "overhead": 0.0226,
+     "per_agent_loss": {
+      "A": 1720,
+      "B": 5948,
+      "C": 5949,
+      "D": 44373
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.03,
+     "expected_loss_tokens": 8002.4,
+     "worst_tokens": 132847,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 1944,
+      "B": 4039,
+      "C": 4055,
+      "D": 21972
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.03,
+     "expected_loss_tokens": 6456.6,
+     "worst_tokens": 111726,
+     "overhead": 0.0303,
+     "per_agent_loss": {
+      "A": 2528,
+      "B": 4380,
+      "C": 4318,
+      "D": 14600
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.03,
+     "expected_loss_tokens": 6536.0,
+     "worst_tokens": 129355,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 2663,
+      "B": 4333,
+      "C": 4204,
+      "D": 14944
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.05,
+     "expected_loss_tokens": 4232.4,
+     "worst_tokens": 95267,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 631,
+      "B": 1535,
+      "C": 1567,
+      "D": 13196
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.05,
+     "expected_loss_tokens": 3656.1,
+     "worst_tokens": 89436,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 881,
+      "B": 1575,
+      "C": 1574,
+      "D": 10595
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.05,
+     "expected_loss_tokens": 3653.8,
+     "worst_tokens": 96959,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 942,
+      "B": 1578,
+      "C": 1552,
+      "D": 10544
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.08,
+     "expected_loss_tokens": 80.0,
+     "worst_tokens": 58700,
+     "overhead": 0.0795,
+     "per_agent_loss": {
+      "A": 7,
+      "B": 29,
+      "C": 29,
+      "D": 255
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.08,
+     "expected_loss_tokens": 89.9,
+     "worst_tokens": 61837,
+     "overhead": 0.0795,
+     "per_agent_loss": {
+      "A": 10,
+      "B": 25,
+      "C": 24,
+      "D": 300
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.08,
+     "expected_loss_tokens": 89.5,
+     "worst_tokens": 61837,
+     "overhead": 0.0795,
+     "per_agent_loss": {
+      "A": 9,
+      "B": 21,
+      "C": 28,
+      "D": 300
+     }
+    }
+   ]
+  },
+  "big_workspace": {
+   "description": "As diamond, but B works cheaply in a large workspace (0.8 s snapshots) and shares rarely",
+   "profiles": [
+    {
+     "name": "A",
+     "step_s": 3.0,
+     "step_tokens": 1500,
+     "snapshot_s": 0.08,
+     "share_every": 6
+    },
+    {
+     "name": "B",
+     "step_s": 4.0,
+     "step_tokens": 1500,
+     "snapshot_s": 0.8,
+     "share_every": 20
+    },
+    {
+     "name": "C",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "D",
+     "step_s": 10.0,
+     "step_tokens": 30000,
+     "snapshot_s": 0.15,
+     "share_every": 12
+    }
+   ],
+   "rows": [
+    {
+     "policy": "every_step",
+     "budget": null,
+     "expected_loss_tokens": 0.0,
+     "worst_tokens": 44895,
+     "overhead": 0.2268,
+     "per_agent_loss": {
+      "A": 0,
+      "B": 0,
+      "C": 0,
+      "D": 0
+     }
+    },
+    {
+     "policy": "interval:4",
+     "budget": null,
+     "expected_loss_tokens": 13544.6,
+     "worst_tokens": 159820,
+     "overhead": 0.0651,
+     "per_agent_loss": {
+      "A": 1720,
+      "B": 2137,
+      "C": 5949,
+      "D": 44373
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.03,
+     "expected_loss_tokens": 22514.8,
+     "worst_tokens": 353133,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 3591,
+      "B": 9427,
+      "C": 11815,
+      "D": 65226
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.03,
+     "expected_loss_tokens": 11549.3,
+     "worst_tokens": 212141,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 3615,
+      "B": 13292,
+      "C": 9531,
+      "D": 19759
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.03,
+     "expected_loss_tokens": 12397.1,
+     "worst_tokens": 206173,
+     "overhead": 0.0303,
+     "per_agent_loss": {
+      "A": 3087,
+      "B": 13973,
+      "C": 6560,
+      "D": 25967
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.05,
+     "expected_loss_tokens": 10685.0,
+     "worst_tokens": 180107,
+     "overhead": 0.0501,
+     "per_agent_loss": {
+      "A": 2869,
+      "B": 4244,
+      "C": 6423,
+      "D": 29204
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.05,
+     "expected_loss_tokens": 5368.1,
+     "worst_tokens": 148869,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 2793,
+      "B": 6202,
+      "C": 4396,
+      "D": 8082
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.05,
+     "expected_loss_tokens": 6372.3,
+     "worst_tokens": 143904,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 1881,
+      "B": 10334,
+      "C": 2891,
+      "D": 10383
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.08,
+     "expected_loss_tokens": 6048.9,
+     "worst_tokens": 132104,
+     "overhead": 0.0788,
+     "per_agent_loss": {
+      "A": 1675,
+      "B": 2107,
+      "C": 3400,
+      "D": 17014
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.08,
+     "expected_loss_tokens": 2387.8,
+     "worst_tokens": 95148,
+     "overhead": 0.0796,
+     "per_agent_loss": {
+      "A": 1350,
+      "B": 2892,
+      "C": 1556,
+      "D": 3753
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.08,
+     "expected_loss_tokens": 2377.9,
+     "worst_tokens": 109759,
+     "overhead": 0.0799,
+     "per_agent_loss": {
+      "A": 481,
+      "B": 4387,
+      "C": 558,
+      "D": 4085
+     }
+    }
+   ]
+  },
+  "uniform": {
+   "description": "Four identical agents (sanity check: no policy should win)",
+   "profiles": [
+    {
+     "name": "A",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "B",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "C",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    },
+    {
+     "name": "D",
+     "step_s": 5.0,
+     "step_tokens": 4000,
+     "snapshot_s": 0.1,
+     "share_every": 8
+    }
+   ],
+   "rows": [
+    {
+     "policy": "every_step",
+     "budget": null,
+     "expected_loss_tokens": 0.0,
+     "worst_tokens": 5999,
+     "overhead": 0.0786,
+     "per_agent_loss": {
+      "A": 0,
+      "B": 0,
+      "C": 0,
+      "D": 0
+     }
+    },
+    {
+     "policy": "interval:4",
+     "budget": null,
+     "expected_loss_tokens": 5959.9,
+     "worst_tokens": 22586,
+     "overhead": 0.02,
+     "per_agent_loss": {
+      "A": 6014,
+      "B": 5948,
+      "C": 5949,
+      "D": 5929
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.03,
+     "expected_loss_tokens": 3883.8,
+     "worst_tokens": 24695,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 3902,
+      "B": 3828,
+      "C": 3898,
+      "D": 3907
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.03,
+     "expected_loss_tokens": 3932.3,
+     "worst_tokens": 24522,
+     "overhead": 0.0302,
+     "per_agent_loss": {
+      "A": 3940,
+      "B": 3938,
+      "C": 3941,
+      "D": 3911
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.03,
+     "expected_loss_tokens": 3970.1,
+     "worst_tokens": 25703,
+     "overhead": 0.0303,
+     "per_agent_loss": {
+      "A": 3905,
+      "B": 3973,
+      "C": 4015,
+      "D": 3987
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.05,
+     "expected_loss_tokens": 1507.2,
+     "worst_tokens": 16100,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 1483,
+      "B": 1520,
+      "C": 1494,
+      "D": 1533
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.05,
+     "expected_loss_tokens": 1538.3,
+     "worst_tokens": 16723,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 1511,
+      "B": 1556,
+      "C": 1513,
+      "D": 1573
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.05,
+     "expected_loss_tokens": 1563.3,
+     "worst_tokens": 17260,
+     "overhead": 0.0502,
+     "per_agent_loss": {
+      "A": 1547,
+      "B": 1575,
+      "C": 1565,
+      "D": 1566
+     }
+    },
+    {
+     "policy": "fifo",
+     "budget": 0.08,
+     "expected_loss_tokens": 5.4,
+     "worst_tokens": 7535,
+     "overhead": 0.0785,
+     "per_agent_loss": {
+      "A": 6,
+      "B": 6,
+      "C": 5,
+      "D": 4
+     }
+    },
+    {
+     "policy": "most_unsaved",
+     "budget": 0.08,
+     "expected_loss_tokens": 5.1,
+     "worst_tokens": 7856,
+     "overhead": 0.0785,
+     "per_agent_loss": {
+      "A": 6,
+      "B": 5,
+      "C": 5,
+      "D": 4
+     }
+    },
+    {
+     "policy": "priority",
+     "budget": 0.08,
+     "expected_loss_tokens": 5.1,
+     "worst_tokens": 7856,
+     "overhead": 0.0785,
+     "per_agent_loss": {
+      "A": 6,
+      "B": 5,
+      "C": 5,
+      "D": 4
+     }
+    }
+   ]
+  }
+ },
+ "sweep": {
+  "0.03": {
+   "fleets": 200,
+   "budget": 0.03,
+   "vs": {
+    "fifo": {
+     "expected_loss": {
+      "priority_better": 103,
+      "tie": 84,
+      "priority_worse": 13,
+      "median_ratio": 0.988,
+      "p10_ratio": 0.756,
+      "p90_ratio": 1.001
+     },
+     "worst_case": {
+      "priority_better": 68,
+      "tie": 100,
+      "priority_worse": 32,
+      "median_ratio": 1.0,
+      "p10_ratio": 0.811,
+      "p90_ratio": 1.059
+     }
+    },
+    "most_unsaved": {
+     "expected_loss": {
+      "priority_better": 66,
+      "tie": 87,
+      "priority_worse": 47,
+      "median_ratio": 1.0,
+      "p10_ratio": 0.935,
+      "p90_ratio": 1.068
+     },
+     "worst_case": {
+      "priority_better": 30,
+      "tie": 103,
+      "priority_worse": 67,
+      "median_ratio": 1.0,
+      "p10_ratio": 0.962,
+      "p90_ratio": 1.21
+     }
+    }
+   }
+  },
+  "0.05": {
+   "fleets": 200,
+   "budget": 0.05,
+   "vs": {
+    "fifo": {
+     "expected_loss": {
+      "priority_better": 149,
+      "tie": 41,
+      "priority_worse": 10,
+      "median_ratio": 0.894,
+      "p10_ratio": 0.622,
+      "p90_ratio": 1.0
+     },
+     "worst_case": {
+      "priority_better": 100,
+      "tie": 57,
+      "priority_worse": 43,
+      "median_ratio": 0.993,
+      "p10_ratio": 0.711,
+      "p90_ratio": 1.124
+     }
+    },
+    "most_unsaved": {
+     "expected_loss": {
+      "priority_better": 84,
+      "tie": 50,
+      "priority_worse": 66,
+      "median_ratio": 1.0,
+      "p10_ratio": 0.867,
+      "p90_ratio": 1.068
+     },
+     "worst_case": {
+      "priority_better": 44,
+      "tie": 60,
+      "priority_worse": 96,
+      "median_ratio": 1.002,
+      "p10_ratio": 0.906,
+      "p90_ratio": 1.292
+     }
+    }
+   }
+  },
+  "0.08": {
+   "fleets": 200,
+   "budget": 0.08,
+   "vs": {
+    "fifo": {
+     "expected_loss": {
+      "priority_better": 173,
+      "tie": 16,
+      "priority_worse": 11,
+      "median_ratio": 0.809,
+      "p10_ratio": 0.491,
+      "p90_ratio": 1.0
+     },
+     "worst_case": {
+      "priority_better": 114,
+      "tie": 40,
+      "priority_worse": 46,
+      "median_ratio": 0.961,
+      "p10_ratio": 0.698,
+      "p90_ratio": 1.099
+     }
+    },
+    "most_unsaved": {
+     "expected_loss": {
+      "priority_better": 109,
+      "tie": 33,
+      "priority_worse": 58,
+      "median_ratio": 0.979,
+      "p10_ratio": 0.819,
+      "p90_ratio": 1.061
+     },
+     "worst_case": {
+      "priority_better": 60,
+      "tie": 40,
+      "priority_worse": 100,
+      "median_ratio": 1.01,
+      "p10_ratio": 0.872,
+      "p90_ratio": 1.288
+     }
+    }
+   }
+  }
+ }
+}

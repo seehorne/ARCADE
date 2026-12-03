@@ -42,6 +42,8 @@ Part 3 adds a third mode, `arcade`. It keeps the isolation and adds two things.
      everyone else keeps their work.
    - **Crashes.** A crashed agent resumes from its latest checkpoint, and nobody else is disturbed. If the whole
      Python process dies, `--resume` continues the run from disk.
+   - **Checkpoint scheduling.** Under a checkpoint budget, agents whose unsaved work is the most expensive to
+     redo are saved first ([details](#prioritizing-expensive-progress-checkpoint-scheduling)).
 
 On TinyDB, `arcade` gets the final product right in all five scenarios. Every comparison strategy loses to it in at
 least one scenario, either by leaving wrong work behind or by redoing more work. In one scenario a simpler strategy
@@ -125,6 +127,7 @@ test wrong. That test now fails, although the graded product passes.
 | Comparison strategies | Five strategies for bad code and three for crashes, all on the same harness | `baselines.py`, `compare_recovery.py` | `test_baselines.py`, `test_scenarios.py` |
 | Fault injection | One-shot bad-code and crash injection in all three modes (arcade, isolated, shared) | `faults.py` | `test_faults.py` |
 | Michela's faults on ARCADE | A `Target` that maps her six faults onto the exchange: probes see the merged visible versions, and edits become versions of the file's owners | `fault_target.py`, `controller.py` | `test_fault_target.py` |
+| Checkpoint scheduling | Under a budget, saves the agents with the most expensive unsaved work first ("prioritizing expensive progress"), with a simulation that compares policies | `ckpt_schedule.py`, `ckpt_sim.py`, `controller.py` | `test_ckpt_schedule.py` |
 | Scenarios | Five scripted TinyDB scenarios, zero cost | `scripted.py` | `test_scenarios.py` |
 | Resume after the process dies | Durable state on disk, then `--resume RUN_DIR` | `controller.py`, `run_arcade.py` | `test_resume.py` |
 | Part 2 snapshot reader | Failed tasks, DAG descendants, and a recovery order ranked by Part 1's cost metrics | `snapshot_adapter.py` | `test_snapshot_adapter.py` |
@@ -138,6 +141,8 @@ All 66 Part 3 tests pass. The 41 other bench tests (`test_tracker.py`, `test_man
   real model. This needs an API key and an agreed model and budget.
 - **Finer taint.** Rollback is decided per version. In T3 this rolls back agents whose own work did not depend on
   the bug. Tracking which files or functions a consumer actually used would fix that.
+- **Checkpoint scheduling with real agents.** The policies are compared in simulation. A live run with real step
+  lengths, token counts and snapshot costs would check the simulated profiles.
 - **Repeated runs.** Each result below is a single run. For strategies that roll agents back mid-task, thread
   timing can shift step counts by one or two.
 - **Open questions** for Ellie, Marilyn and Michela, listed [below](#questions-for-the-team).
@@ -161,6 +166,10 @@ key.
 
 # The full comparison: every scenario x strategy, plus the baselines with the same fault (about 7 min)
 ../.venv/bin/python -m arcade_bench.recovery.compare_recovery     # writes results/recovery_comparison.md
+
+# Checkpoint scheduling: a run under a budget, and the policy comparison (simulated, about 15 s)
+../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T5 --checkpoint-policy priority --checkpoint-budget 0.02
+../.venv/bin/python -m arcade_bench.recovery.ckpt_sim             # writes results/checkpoint_priority.md
 
 # Tests (66, about 8 min). Add test_tracker.py test_manager.py test_parallel.py test_faults.py for the whole bench.
 ../.venv/bin/python -m pytest -q recovery_tests
@@ -251,6 +260,7 @@ harness.
 | `run_arcade.py` | The `arcade` mode entry point (`--scripted`, `--strategy`, `--kill`, `--resume`) |
 | `faults.py` | One-shot fault and crash injection for all three modes |
 | `fault_target.py` | The `Target` for Michela's `arcade_faults` (see [below](#michelas-fault-injection-on-arcade)) |
+| `ckpt_schedule.py`, `ckpt_sim.py` | Checkpoint scheduling under a budget, and its simulation (see [below](#prioritizing-expensive-progress-checkpoint-scheduling)) |
 | `scripted.py` | The scripted agents and the five scenarios |
 | `compare_recovery.py` | Runs every scenario under every strategy, plus the baselines, and writes `results/` |
 
@@ -360,6 +370,73 @@ Before drawing conclusions from this table, note:
   under `integration.skipped`. In I1 this drops the last chore edits to `table.py` from the product, which shows
   up as `lost_lines`. Grades are unaffected, and none of the T1–T5 runs in [Results](#results) has such a conflict.
 
+## Prioritizing expensive progress: checkpoint scheduling
+
+The proposal's rule: when several agents want a checkpoint, rank them by the time and tokens spent since their last
+checkpoint, the cost of saving their current state, and how long they have waited. Checkpoints required before
+sharing or receiving code go first.
+
+By default Part 3 checkpoints every step, which costs about 0.07 s per snapshot on TinyDB, so nobody ever has to
+wait. `--checkpoint-policy` puts step checkpoints under a budget instead (`recovery/ckpt_schedule.py`). That
+matters when snapshots are slow (a large repository, a container) or there are many agents.
+
+- **Budget.** Snapshot seconds per wall-clock second, for all agents together. `--checkpoint-budget 0.05` means at
+  most 5% of the run. Every checkpoint is charged its measured time.
+- **Required checkpoints** are never scheduled: an agent's first, `pre-pull` and `post-publish`. They are always
+  taken, and charged too. Because `post-publish` is always there, a crash still never cascades to consumers.
+- **Requests.** At each step boundary, an agent with unsaved work asks for a checkpoint. Unsaved work is the tokens
+  Part 1's tracker has counted since the agent's last checkpoint or restore, plus its working seconds.
+- **Rank** (`priority`): `(tokens + 100 x seconds) x step length / snapshot cost x (1 + waited / 30 s)`.
+  - Step length: an agent with long steps waits longer for its next chance, so putting it off costs more.
+  - Snapshot cost: a moving average of the agent's measured snapshot times.
+  - Waiting: the longer a request waits, the higher it ranks, so none starves.
+- **Grant.** A request is granted when the budget covers its cost plus the costs of every waiting request that
+  ranks above it. Budget is held back for higher-ranked agents that are still in the middle of a step.
+- **Policies to compare** against `priority`: `fifo` (oldest request first, which amounts to taking turns) and
+  `most_unsaved` (unsaved work only, without snapshot cost, step length or waiting). Unbudgeted: `every_step` (the
+  default) and `interval:<k>`.
+
+```bash
+# A crash scenario under a 2% budget
+../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T5 --checkpoint-policy priority --checkpoint-budget 0.02
+
+# The policy comparison (about 15 s): writes results/checkpoint_priority.md
+../.venv/bin/python -m arcade_bench.recovery.ckpt_sim
+```
+
+**How it was evaluated.** A scripted TinyDB run lasts about 15 s, which is too short for a budget to matter. The
+comparison therefore runs the same `CheckpointScheduler` in a discrete-event simulation (`recovery/ckpt_sim.py`).
+It simulates an hour of agents with different step lengths, tokens per step, snapshot costs and sharing rates, and
+gives every policy the same sequence of steps. The metric is the **expected loss**: the tokens an agent loses if it
+crashes at a random moment.
+
+| Fleet (four agents) | Budget | fifo | most_unsaved | **priority** |
+|---|---|---|---|---|
+| diamond: D is a hard task with long, token-heavy steps | 3% | 8,002 | 6,457 | **6,536** |
+| | 5% | 4,232 | 3,656 | **3,654** |
+| big_workspace: B works cheaply, but its snapshots take 0.8 s | 3% | 22,515 | 11,549 | **12,397** |
+| | 5% | 10,685 | 5,368 | **6,372** |
+| uniform: four identical agents | 5% | 1,507 | 1,538 | **1,563** |
+
+On 200 random four-agent fleets, compared with `fifo`, `priority` loses less work in 103, 149 and 173 fleets (at
+3%, 5% and 8%) and more in 13, 10 and 11. The median reduction is 1%, 11% and 19%, and the best tenth of fleets
+lose 24%, 38% and 51% less. Full tables are in [results/checkpoint_priority.md](results/checkpoint_priority.md).
+
+What this shows:
+- **Ranking beats taking turns.** When agents differ, saving the ones with the most unsaved work first cuts the
+  expected loss by 14–45% in the fleets above. With identical agents there is nothing to rank, and the policies
+  tie, within 4%.
+- **The extra terms are not yet shown to pay off.** Against `most_unsaved`, which ranks by unsaved work alone,
+  `priority` is about even. On random fleets at 5% it loses less in 84 and more in 66, and its worst case is
+  higher more often, because it lets an agent with a costly snapshot build up more unsaved work. The waiting term
+  does bound that build-up compared with the same rule without it (`test_ckpt_schedule.py`).
+
+In the harness, `test_ckpt_schedule.py` runs T5 under `priority` and `fifo` with a 2% budget, and checks that:
+- there are fewer step checkpoints than with `every_step`;
+- every required checkpoint is still taken;
+- A's crash restores only A, to a point after its publish;
+- a run killed mid-way resumes.
+
 ## Strategies
 
 The strategies (`recovery/baselines.py`) are simulated approximations of how each kind of system recovers. They
@@ -460,8 +537,10 @@ version, and each agent discarded at most one more step than without the kill.
    - Today the verifier is the hidden tests, which is an oracle. A real deployment would verify with the agents' own
      tests, or with tests written by a reviewer agent.
    - `gate` or `optimistic`: which should the evaluation use?
-7. **Checkpoint frequency.** Today there is one before every step, which costs about 90 ms against model steps of
-   several seconds, plus one after every publish. `checkpoint_every=N` reduces it.
+7. **Checkpoint frequency and priority.** By default there is one before every step, at about 70 ms each against
+   model steps of several seconds. Under a budget, [checkpoint scheduling](#prioritizing-expensive-progress-checkpoint-scheduling)
+   decides who goes first. The snapshot-cost and waiting terms come from the proposal, but in simulation they are
+   about even with ranking by unsaved work alone. Should we keep them, or simplify?
 
 ## Known limitations
 
@@ -472,6 +551,8 @@ version, and each agent discarded at most one more step than without the kill.
   strategies that roll agents back mid-task.
 - **Resume caveats.**
   - Part 1 line counts from the state interval that was open when the process died are lost.
+- **Checkpoint scheduling** is evaluated in simulation, with assumed agent profiles. Checkpoints are only taken at
+  step boundaries, so a request waits at least until the agent's current step ends.
 - **Michela's faults on ARCADE** have only been run dry, with the scripted T1 agents and the oracle verifier.
   A fault run cannot be resumed after the process dies.
 - **Paths must not contain `:`.** The harness puts the workspace on `PYTHONPATH`, and a colon splits it.

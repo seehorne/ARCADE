@@ -207,10 +207,16 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                verification: str = "gate", verify: set[str] | None = None, inject: bool = True,
                kill: str | None = None, run_dir: Path | None = None, keep_workspace: bool = False,
                resume: bool = False, fault: str | None = None, fault_interval_s: float = 5.0,
-               fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0, **agent_kwargs) -> dict:
+               fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0, checkpoint_policy: str = "every_step",
+               checkpoint_budget: float = 0.05, scripted_tokens: dict[str, int] | None = None,
+               **agent_kwargs) -> dict:
     """``fault``: run one of Michela's ``arcade_faults`` (an id, or ``none`` for a probed control) through
     :class:`~arcade_bench.recovery.fault_target.ArcadeTarget`. The scenario's own fault is then off and every
-    publish is verified, unless ``verify`` says otherwise."""
+    publish is verified, unless ``verify`` says otherwise.
+
+    ``checkpoint_policy`` / ``checkpoint_budget``: how step checkpoints are scheduled (``ckpt_schedule.py``).
+    ``scripted_tokens``: tokens each scripted agent reports per step (agent -> tokens), so that the scheduler has
+    unequal work to rank; scripted agents spend nothing real."""
     if resume:
         if run_dir is None:
             raise ValueError("resume needs the run directory")
@@ -231,7 +237,10 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
         cfg = {"run_id": run_dir.name, "taskset": taskset_name, "scripted": scripted, "strategy": strategy,
                "verification": verification, "verify": sorted(verify) if verify is not None else None,
                "inject": inject, "kill": kill, "fault": fault, "fault_interval_s": fault_interval_s,
-               "fault_time_scale": fault_time_scale, "scripted_pace_s": scripted_pace_s, "model_name": model_name if scripted is None else f"scripted-{scripted}",
+               "fault_time_scale": fault_time_scale, "scripted_pace_s": scripted_pace_s,
+               "checkpoint_policy": checkpoint_policy, "checkpoint_budget": checkpoint_budget,
+               "scripted_tokens": scripted_tokens,
+               "model_name": model_name if scripted is None else f"scripted-{scripted}",
                "agent_kwargs": agent_kwargs, "started_at": datetime.now(timezone.utc).isoformat()}
         (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=2))
     run_id, scripted, strategy = cfg["run_id"], cfg["scripted"], cfg["strategy"]
@@ -241,8 +250,9 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     ids = ts.topo_order()
     if scenario is not None:
         models = scenario.models(ts, run_dir / "coordination")
-        for m in models.values():
+        for tid, m in models.items():
             m.pace_s = cfg.get("scripted_pace_s", 0.0)
+            m.tokens_per_step = int((cfg.get("scripted_tokens") or {}).get(tid, 0))
     model_name = cfg["model_name"]
 
     deps = {tid: task.deps for tid, task in ts.tasks.items()}
@@ -268,7 +278,11 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     controller = RecoveryController(run_dir, TESTBED, ts.base_commit, manager=manager, run_id=run_id, verifier=verifier,
                                     strategy=strategy, verification=cfg["verification"], on_state=bridge,
                                     on_files_changed=bridge.absorb,
-                                    publish_hooks=[scenario_fault.before_publish] if scenario_fault else ())
+                                    publish_hooks=[scenario_fault.before_publish] if scenario_fault else (),
+                                    checkpoint_policy=cfg.get("checkpoint_policy", "every_step"),
+                                    checkpoint_budget=cfg.get("checkpoint_budget", 0.05),
+                                    # Part 1's live token count, the same figure the manager receives
+                                    work_source=lambda a: trackers[a].token_source()["tokens"]["total_tokens"])
     if resume:
         workdirs = {tid: run_dir / "workspaces" / tid for tid in ids}
     else:
@@ -404,7 +418,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
             "pass": all(t["pass"] for t in final_tests.values()),
             "recovery": {k: summary[k] for k in ("strategy", "verification", "faults", "latest_versions",
                                                  "blocked_versions", "verify_errors", "checkpoint_ms",
-                                                 "restore_ms")}
+                                                 "restore_ms", "checkpoint_policy", "checkpoint_schedule")}
                         | {"verifications": verifier.history,
                            "plans": [r["plan"] for r in summary["recoveries"] if "plan" in r],
                            "injected": [i.record for i in ([scenario_fault] if scenario_fault else []) + crashes if i.fired]},
@@ -454,6 +468,10 @@ def main() -> None:
     parser.add_argument("--fault-interval", type=float, default=5.0, help="Probe interval in seconds")
     parser.add_argument("--fault-time-scale", type=float, default=1.0, help="Scales the fault's waits and timeouts")
     parser.add_argument("--pace", type=float, default=0.0, help="Scripted agents wait this long before each step")
+    parser.add_argument("--checkpoint-policy", default="every_step",
+                        help="every_step (default), interval:<k>, or a budgeted policy: priority, fifo, most_unsaved")
+    parser.add_argument("--checkpoint-budget", type=float, default=0.05,
+                        help="Budgeted policies: snapshot seconds per wall-clock second, for all agents together")
     parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--resume", type=Path, default=None, metavar="RUN_DIR",
                         help="Continue a run whose process died")
@@ -467,7 +485,8 @@ def main() -> None:
                        verify=set(args.verify.split(",")) if args.verify else None,
                        inject=not args.no_inject, kill=args.kill, run_dir=args.run_dir, fault=args.fault,
                        fault_interval_s=args.fault_interval, fault_time_scale=args.fault_time_scale,
-                       scripted_pace_s=args.pace)
+                       scripted_pace_s=args.pace, checkpoint_policy=args.checkpoint_policy,
+                       checkpoint_budget=args.checkpoint_budget)
     rb = {a: rec["recovery"]["rollbacks"] for a, rec in r["agents"].items()}
     label = "/".join(x for x in ("arcade", r["scenario"], r["strategy"]) if x)
     print(f"[{label}] pass={r['pass']} tasks={r['tasks_passed']}/4 faults={r['recovery']['faults']} "
