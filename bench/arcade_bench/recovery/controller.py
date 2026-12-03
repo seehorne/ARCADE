@@ -108,6 +108,13 @@ class _Slot:
     ckpt_by_reason: dict[str, int] = field(default_factory=dict)
     saved_tokens: float = 0.0  # the agent's tokens at its last checkpoint or restore (unsaved work starts here)
     saved_steps: int = 0  # len(step_log) at that point
+    # Unsaved tokens integrated over the agent's working time: what a crash at a random moment would lose.
+    exposure: float = 0.0  # token-seconds
+    active_s: float = 0.0
+    max_unsaved: float = 0.0
+    _exp_t: float = 0.0
+    _exp_u: float = 0.0
+    _exp_on: bool = False
     publishes: int = 0
     rollbacks: int = 0
     discarded_steps: int = 0
@@ -125,7 +132,8 @@ class _Slot:
                            for k, p in self.directives],
             **{k: getattr(self, k) for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps",
                                              "discarded_tokens", "crashes", "restarts", "notices", "wait_s",
-                                             "ckpt_time_s", "ckpt_by_reason")},
+                                             "ckpt_time_s", "ckpt_by_reason", "exposure", "active_s",
+                                             "max_unsaved")},
         }
 
     def load_state(self, s: dict) -> None:
@@ -136,6 +144,9 @@ class _Slot:
             setattr(self, k, s[k])
         self.ckpt_time_s = float(s.get("ckpt_time_s", 0.0))  # absent in runs saved before checkpoint scheduling
         self.ckpt_by_reason = dict(s.get("ckpt_by_reason", {}))
+        self.exposure = float(s.get("exposure", 0.0))
+        self.active_s = float(s.get("active_s", 0.0))
+        self.max_unsaved = float(s.get("max_unsaved", 0.0))
 
 
 class RecoveryController:
@@ -238,6 +249,7 @@ class RecoveryController:
         slot.state, slot._since = state, now
         if self.ckpt_sched is not None and state in ("held", "parked", "exited"):
             self.ckpt_sched.withdraw(slot.agent_id)  # not working, so not accruing work to save
+        self._track(slot)
         if self.on_state is not None:
             self.on_state(slot.agent_id, state, details or {})
 
@@ -252,6 +264,7 @@ class RecoveryController:
             self._apply_directives(slot)  # a newer fault may have arrived while held
             self._reopen_if_exited(slot.agent)
             self._set_state(slot, "running")
+            self._track(slot)  # the step that just ended added to the unsaved work
             slot.steps_since_ckpt += 1
             if slot.ckpt_count == 0:
                 slot.ckpt_this_step = True
@@ -285,6 +298,22 @@ class RecoveryController:
     def _mark_saved(self, slot: _Slot) -> None:
         slot.saved_tokens = self._tokens(slot)
         slot.saved_steps = len(getattr(slot.agent, "step_log", []))
+        self._track(slot)
+
+    def _track(self, slot: _Slot) -> None:
+        """Integrate the agent's unsaved tokens over the time it is running (not waiting, held or parked).
+
+        Unsaved work changes at step boundaries, checkpoints and restores, and is constant in between. The step in
+        flight is not counted, as in ``ckpt_sim.py``. ``exposure / active_s`` is the expected loss if the agent
+        crashed at a random moment while it was working.
+        """
+        now = time.monotonic()
+        if slot._exp_on:
+            slot.exposure += slot._exp_u * (now - slot._exp_t)
+            slot.active_s += now - slot._exp_t
+        slot._exp_t, slot._exp_on = now, slot.state == "running"
+        slot._exp_u = self._unsaved(slot)[0]
+        slot.max_unsaved = max(slot.max_unsaved, slot._exp_u)
 
     def _checkpoint(self, slot: _Slot, reason: str) -> Checkpoint:
         """``pre-pull`` excludes the in-flight assistant message (its actions have not run yet).
@@ -907,6 +936,8 @@ class RecoveryController:
                                "restarts": s.restarts, "notices": list(s.notices), "checkpoints": s.ckpt_count,
                                "checkpoints_by_reason": dict(s.ckpt_by_reason),
                                "checkpoint_s": round(s.ckpt_time_s, 4),
+                               "unsaved": {"mean_tokens": round(s.exposure / s.active_s, 1) if s.active_s else 0.0,
+                                           "max_tokens": round(s.max_unsaved), "active_s": round(s.active_s, 3)},
                                "publishes": s.publishes, "wait_s": dict(s.wait_s)}
                            for a, s in self.slots.items()},
                 "checkpoint_policy": self.checkpoint_policy,

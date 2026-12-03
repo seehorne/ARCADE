@@ -267,3 +267,29 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
              crash={"agent": "A", "at_step": 4}, needs=frozenset("A"), clean=frozenset("BCD"),
              strategies=CRASH_STRATEGIES),
 ]}
+
+
+def workload_models(ts: TaskSet, coord: Path, pads: dict[str, int] | None = None) -> dict[str, ScriptedToolcallModel]:
+    """W: the crash-free T4/T5 workflow, with each agent's real steps padded by ``pads[agent]`` steps of
+    further work after each of them. With unequal tokens per step and pace (``run_arcade``'s ``scripted_tokens``
+    and ``scripted_pace_s``), the agents' unsaved work grows at different rates: the setting checkpoint
+    scheduling is about (``ckpt_harness.py``)."""
+    pads = {"A": 8, "B": 6, "C": 6, "D": 4} | dict(pads or {})
+    base = crash_models(ts, coord)
+
+    def padded(agent: str) -> list[Step]:
+        out: list[Step] = []
+        for step in base[agent].script:
+            out.append(step)
+            if not step[0].startswith("Wait"):  # waiting is not work
+                out += [("Keep working.", "true")] * pads[agent]
+        return out
+
+    return {a: ScriptedToolcallModel(padded(a)) for a in "ABCD"}
+
+
+# Workloads without a fault, for checkpoint scheduling. Not recovery scenarios: compare_recovery skips them.
+WORKLOADS: dict[str, Scenario] = {
+    "W": Scenario("W", "unequal, padded workload without a fault (checkpoint scheduling)", workload_models,
+                  frozenset(), strategies=("arcade",)),
+}

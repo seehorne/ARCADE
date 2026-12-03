@@ -150,6 +150,14 @@ def test_budgeted_checkpoints_keep_required_ones_and_recover_a_crash_without_cas
     steps = sum(rec["recovery"]["checkpoints_by_reason"].get("step", 0) for rec in r["agents"].values())
     every_steps = sum(rec["recovery"]["checkpoints_by_reason"].get("step", 0) for rec in every["agents"].values())
     assert steps < every_steps
+    # Unsaved work: one step's tokens at most when every step is saved; more once checkpoints are deferred.
+    for a, rec in every["agents"].items():
+        u = rec["recovery"]["unsaved"]
+        assert 0 <= u["mean_tokens"] <= u["max_tokens"] <= TOKENS[a] and u["active_s"] > 0
+    assert any(rec["recovery"]["unsaved"]["max_tokens"] > TOKENS[a] for a, rec in r["agents"].items())
+    def mean(run):
+        return sum(rec["recovery"]["unsaved"]["mean_tokens"] for rec in run["agents"].values())
+    assert mean(r) > mean(every)
     # A's crash after it published restores A only, to a checkpoint after that publish.
     crash = [p for p in r["recovery"]["plans"] if p["fault"]["kind"] == "crash"]
     assert crash and all(set(p["targets"]) == {"A"} for p in crash)
@@ -171,3 +179,75 @@ def test_scheduled_run_resumes_after_the_process_dies(tmp_path):
     assert p.returncode == 137, p.stderr[-2000:]
     r = run_arcade(resume=True, run_dir=rd)
     assert r["pass"] and r["recovery"]["checkpoint_policy"] == "priority"
+
+
+@pytest.mark.testbed
+def test_crash_argument_and_per_agent_pace(tmp_path):
+    from arcade_bench.recovery.run_arcade import run_arcade
+
+    # T5 without its own crash of A; ``crash`` crashes B instead, and only B is slowed down.
+    r = run_arcade(scripted="T5", inject=False, crash="B:3", run_dir=tmp_path / "r", checkpoint_policy="priority",
+                   checkpoint_budget=0.02, scripted_tokens=TOKENS, scripted_pace_s={"B": 0.2})
+    assert r["pass"]
+    crash = [p for p in r["recovery"]["plans"] if p["fault"]["kind"] == "crash"]
+    assert len(crash) == 1 and set(crash[0]["targets"]) == {"B"}
+    b = r["agents"]["B"]["recovery"]
+    assert b["crashes"] == 1 and b["discarded_tokens"] >= 0 and b["discarded_steps"] >= 0
+    assert b["unsaved"]["active_s"] >= 0.2 * 4  # B's four working steps each paused 0.2 s
+    assert all(rec["recovery"]["crashes"] == 0 for a, rec in r["agents"].items() if a != "B")
+
+
+# ---- workload W and the harness report -------------------------------------------------------------
+def test_workload_w_pads_each_working_step_but_not_waits(tmp_path):
+    from arcade_bench.recovery.scripted import SCENARIOS, WORKLOADS, crash_models, workload_models
+    from arcade_bench.tasks import TaskSet
+
+    ts = TaskSet.load()
+    pads = {"A": 2, "B": 1, "C": 1, "D": 3}
+    base, w = crash_models(ts, tmp_path), workload_models(ts, tmp_path, pads=pads)
+    for a, pad in pads.items():
+        steps, padded = base[a].script, w[a].script
+        work = [s for s in steps if not s[0].startswith("Wait")]
+        assert len(padded) == len(steps) + pad * len(work)
+        assert [s for s in padded if s[0] != "Keep working."] == steps  # the real steps, in order
+        for i, s in enumerate(padded[:-1]):
+            if s[0].startswith("Wait"):
+                assert padded[i + 1][0] != "Keep working."
+    assert "W" in WORKLOADS and "W" not in SCENARIOS  # compare_recovery runs SCENARIOS only
+
+
+def test_cli_passes_crash_and_checkpoint_flags(monkeypatch):
+    import sys
+
+    from arcade_bench.recovery import run_arcade as ra
+
+    seen = {}
+
+    def fake(**kw):
+        seen.update(kw)
+        return {"agents": {}, "scenario": "W", "strategy": "arcade", "pass": True, "tasks_passed": 4,
+                "recovery": {"faults": 0}, "resumed": None, "parallel_agent_wall_time_s": 0.0, "cost_usd": 0.0,
+                "run_dir": "x"}
+
+    monkeypatch.setattr(ra, "run_arcade", fake)
+    monkeypatch.setattr(sys, "argv", ["run_arcade", "--scripted", "W", "--crash", "D:8", "--checkpoint-policy",
+                                      "priority", "--checkpoint-budget", "0.03"])
+    ra.main()
+    assert seen["scripted"] == "W" and seen["crash"] == "D:8"
+    assert seen["checkpoint_policy"] == "priority" and seen["checkpoint_budget"] == 0.03
+
+
+def test_harness_report_tables():
+    from arcade_bench.recovery.ckpt_harness import POLICIES, to_markdown
+
+    def row(policy, loss, crash=None, lost=None):
+        return {"policy": policy, "crash": crash, "pass": True, "expected_loss_tokens": loss,
+                "per_agent_loss": {"A": loss, "B": loss}, "worst_tokens": 2 * loss, "overhead": 0.05,
+                "crash_lost_tokens": lost, "crash_lost_steps": 1 if lost else None}
+    report = {"budget": 0.05, "tokens_per_step": {"A": 1, "B": 2}, "pace_s": {"A": 0.1, "B": 0.2}, "repeats": 1,
+              "no_crash": [row("every_step", 1.0)] + [row(p, 10.0) for p in POLICIES],
+              "crash": [row(p, 0, c, n) for c in ("B:10", "B:2") for n, p in enumerate(POLICIES, 1)]}
+    md = to_markdown(report)
+    assert "| **priority** | 10 |" in md
+    assert md.index("| B:2 |") < md.index("| B:10 |")  # crashes sorted by step
+    assert "| **total** | **2** | **4** | **6** |" in md

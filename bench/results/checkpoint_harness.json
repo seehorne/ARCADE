@@ -1,0 +1,692 @@
+{
+ "budget": 0.05,
+ "tokens_per_step": {
+  "A": 1500,
+  "B": 4000,
+  "C": 4000,
+  "D": 30000
+ },
+ "pace_s": {
+  "A": 0.3,
+  "B": 0.5,
+  "C": 0.5,
+  "D": 1.0
+ },
+ "repeats": 3,
+ "no_crash": [
+  {
+   "policy": "every_step",
+   "budget": null,
+   "crash": null,
+   "pass": true,
+   "wall_s": 52.466,
+   "expected_loss_tokens": 724.3,
+   "per_agent_loss": {
+    "A": 122.5,
+    "B": 412.6,
+    "C": 474.3,
+    "D": 1887.9
+   },
+   "worst_tokens": 30000,
+   "overhead": 0.1903,
+   "scheduled": {
+    "A": 38,
+    "B": 35,
+    "C": 35,
+    "D": 30
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.08,
+   "expected_loss_tokens": 13068.5,
+   "per_agent_loss": {
+    "A": 6900.3,
+    "B": 9947.7,
+    "C": 10520.6,
+    "D": 24905.5
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0682,
+   "scheduled": {
+    "A": 13,
+    "B": 6,
+    "C": 5,
+    "D": 15
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 53.323,
+   "expected_loss_tokens": 24297.4,
+   "per_agent_loss": {
+    "A": 10059.0,
+    "B": 37150.6,
+    "C": 24438.1,
+    "D": 25542.1
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0665,
+   "scheduled": {
+    "A": 9,
+    "B": 0,
+    "C": 1,
+    "D": 15
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.354,
+   "expected_loss_tokens": 12351.7,
+   "per_agent_loss": {
+    "A": 8063.1,
+    "B": 13007.0,
+    "C": 13750.3,
+    "D": 14586.5
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0681,
+   "scheduled": {
+    "A": 11,
+    "B": 6,
+    "C": 5,
+    "D": 19
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.024,
+   "expected_loss_tokens": 13727.0,
+   "per_agent_loss": {
+    "A": 7094.6,
+    "B": 9631.6,
+    "C": 10656.6,
+    "D": 27525.3
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0675,
+   "scheduled": {
+    "A": 13,
+    "B": 6,
+    "C": 5,
+    "D": 14
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.764,
+   "expected_loss_tokens": 12364.7,
+   "per_agent_loss": {
+    "A": 8845.7,
+    "B": 13863.5,
+    "C": 10213.7,
+    "D": 16535.7
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0684,
+   "scheduled": {
+    "A": 12,
+    "B": 5,
+    "C": 5,
+    "D": 17
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.518,
+   "expected_loss_tokens": 13102.6,
+   "per_agent_loss": {
+    "A": 7202.4,
+    "B": 15053.4,
+    "C": 12605.7,
+    "D": 17548.8
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0676,
+   "scheduled": {
+    "A": 12,
+    "B": 4,
+    "C": 6,
+    "D": 16
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.347,
+   "expected_loss_tokens": 14056.1,
+   "per_agent_loss": {
+    "A": 7207.0,
+    "B": 10524.4,
+    "C": 9884.4,
+    "D": 28608.5
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0679,
+   "scheduled": {
+    "A": 12,
+    "B": 5,
+    "C": 6,
+    "D": 15
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.664,
+   "expected_loss_tokens": 11627.8,
+   "per_agent_loss": {
+    "A": 8712.7,
+    "B": 9064.9,
+    "C": 14892.9,
+    "D": 13840.5
+   },
+   "worst_tokens": 90000,
+   "overhead": 0.0684,
+   "scheduled": {
+    "A": 12,
+    "B": 6,
+    "C": 4,
+    "D": 18
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": null,
+   "pass": true,
+   "wall_s": 50.399,
+   "expected_loss_tokens": 12955.8,
+   "per_agent_loss": {
+    "A": 7054.6,
+    "B": 12500.4,
+    "C": 13953.6,
+    "D": 18314.4
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0677,
+   "scheduled": {
+    "A": 13,
+    "B": 5,
+    "C": 5,
+    "D": 16
+   },
+   "crash_lost_tokens": null,
+   "crash_lost_steps": null
+  }
+ ],
+ "crash": [
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "D:8",
+   "pass": true,
+   "wall_s": 53.454,
+   "expected_loss_tokens": 13129.6,
+   "per_agent_loss": {
+    "A": 6157.2,
+    "B": 10815.8,
+    "C": 10302.9,
+    "D": 25242.6
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0666,
+   "scheduled": {
+    "A": 13,
+    "B": 5,
+    "C": 5,
+    "D": 16
+   },
+   "crash_lost_tokens": 90000,
+   "crash_lost_steps": 3
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "D:8",
+   "pass": true,
+   "wall_s": 53.868,
+   "expected_loss_tokens": 13109.0,
+   "per_agent_loss": {
+    "A": 9019.1,
+    "B": 9114.1,
+    "C": 12338.7,
+    "D": 21964.3
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0665,
+   "scheduled": {
+    "A": 11,
+    "B": 6,
+    "C": 7,
+    "D": 16
+   },
+   "crash_lost_tokens": 90000,
+   "crash_lost_steps": 3
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "D:8",
+   "pass": true,
+   "wall_s": 54.042,
+   "expected_loss_tokens": 13664.2,
+   "per_agent_loss": {
+    "A": 7114.3,
+    "B": 13966.9,
+    "C": 14934.0,
+    "D": 18641.5
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0666,
+   "scheduled": {
+    "A": 12,
+    "B": 5,
+    "C": 4,
+    "D": 17
+   },
+   "crash_lost_tokens": 90000,
+   "crash_lost_steps": 3
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "D:16",
+   "pass": true,
+   "wall_s": 52.649,
+   "expected_loss_tokens": 12884.0,
+   "per_agent_loss": {
+    "A": 4899.1,
+    "B": 10377.7,
+    "C": 11128.8,
+    "D": 25130.3
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0669,
+   "scheduled": {
+    "A": 12,
+    "B": 5,
+    "C": 5,
+    "D": 16
+   },
+   "crash_lost_tokens": 60000,
+   "crash_lost_steps": 2
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "D:16",
+   "pass": true,
+   "wall_s": 51.892,
+   "expected_loss_tokens": 13045.4,
+   "per_agent_loss": {
+    "A": 10036.2,
+    "B": 9156.9,
+    "C": 14191.3,
+    "D": 18797.1
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0671,
+   "scheduled": {
+    "A": 10,
+    "B": 6,
+    "C": 5,
+    "D": 16
+   },
+   "crash_lost_tokens": 30000,
+   "crash_lost_steps": 1
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "D:16",
+   "pass": true,
+   "wall_s": 52.89,
+   "expected_loss_tokens": 14179.8,
+   "per_agent_loss": {
+    "A": 8068.2,
+    "B": 13898.3,
+    "C": 13734.3,
+    "D": 21018.3
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0677,
+   "scheduled": {
+    "A": 11,
+    "B": 5,
+    "C": 5,
+    "D": 17
+   },
+   "crash_lost_tokens": 60000,
+   "crash_lost_steps": 2
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "D:24",
+   "pass": true,
+   "wall_s": 52.628,
+   "expected_loss_tokens": 12402.2,
+   "per_agent_loss": {
+    "A": 2245.8,
+    "B": 10951.6,
+    "C": 11343.9,
+    "D": 25067.5
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0665,
+   "scheduled": {
+    "A": 12,
+    "B": 5,
+    "C": 4,
+    "D": 16
+   },
+   "crash_lost_tokens": 60000,
+   "crash_lost_steps": 2
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "D:24",
+   "pass": true,
+   "wall_s": 51.805,
+   "expected_loss_tokens": 12492.0,
+   "per_agent_loss": {
+    "A": 6511.0,
+    "B": 10033.5,
+    "C": 15305.2,
+    "D": 18118.4
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0674,
+   "scheduled": {
+    "A": 12,
+    "B": 6,
+    "C": 4,
+    "D": 18
+   },
+   "crash_lost_tokens": 30000,
+   "crash_lost_steps": 1
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "D:24",
+   "pass": true,
+   "wall_s": 51.644,
+   "expected_loss_tokens": 13215.7,
+   "per_agent_loss": {
+    "A": 9302.8,
+    "B": 14205.0,
+    "C": 8797.6,
+    "D": 20557.3
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0676,
+   "scheduled": {
+    "A": 11,
+    "B": 5,
+    "C": 6,
+    "D": 17
+   },
+   "crash_lost_tokens": 30000,
+   "crash_lost_steps": 1
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "B:10",
+   "pass": true,
+   "wall_s": 49.732,
+   "expected_loss_tokens": 13948.2,
+   "per_agent_loss": {
+    "A": 6106.3,
+    "B": 9812.5,
+    "C": 9353.0,
+    "D": 30521.1
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0679,
+   "scheduled": {
+    "A": 14,
+    "B": 6,
+    "C": 6,
+    "D": 14
+   },
+   "crash_lost_tokens": 12000,
+   "crash_lost_steps": 3
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "B:10",
+   "pass": true,
+   "wall_s": 49.913,
+   "expected_loss_tokens": 10972.8,
+   "per_agent_loss": {
+    "A": 8761.9,
+    "B": 10848.9,
+    "C": 7851.5,
+    "D": 16428.9
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0682,
+   "scheduled": {
+    "A": 12,
+    "B": 6,
+    "C": 8,
+    "D": 17
+   },
+   "crash_lost_tokens": 12000,
+   "crash_lost_steps": 3
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "B:10",
+   "pass": true,
+   "wall_s": 49.856,
+   "expected_loss_tokens": 11543.9,
+   "per_agent_loss": {
+    "A": 7234.9,
+    "B": 13191.7,
+    "C": 8370.8,
+    "D": 17378.2
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0676,
+   "scheduled": {
+    "A": 13,
+    "B": 6,
+    "C": 8,
+    "D": 17
+   },
+   "crash_lost_tokens": 16000,
+   "crash_lost_steps": 4
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "B:20",
+   "pass": true,
+   "wall_s": 49.767,
+   "expected_loss_tokens": 12008.1,
+   "per_agent_loss": {
+    "A": 3497.6,
+    "B": 10919.7,
+    "C": 8891.5,
+    "D": 24723.5
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0679,
+   "scheduled": {
+    "A": 15,
+    "B": 6,
+    "C": 7,
+    "D": 15
+   },
+   "crash_lost_tokens": 16000,
+   "crash_lost_steps": 4
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "B:20",
+   "pass": true,
+   "wall_s": 49.87,
+   "expected_loss_tokens": 12472.1,
+   "per_agent_loss": {
+    "A": 8750.8,
+    "B": 12219.4,
+    "C": 10666.4,
+    "D": 18251.8
+   },
+   "worst_tokens": 90000,
+   "overhead": 0.0678,
+   "scheduled": {
+    "A": 12,
+    "B": 7,
+    "C": 8,
+    "D": 16
+   },
+   "crash_lost_tokens": 20000,
+   "crash_lost_steps": 5
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "B:20",
+   "pass": true,
+   "wall_s": 50.146,
+   "expected_loss_tokens": 11840.0,
+   "per_agent_loss": {
+    "A": 7250.4,
+    "B": 12618.3,
+    "C": 9018.0,
+    "D": 18473.2
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0681,
+   "scheduled": {
+    "A": 13,
+    "B": 6,
+    "C": 8,
+    "D": 16
+   },
+   "crash_lost_tokens": 16000,
+   "crash_lost_steps": 4
+  },
+  {
+   "policy": "fifo",
+   "budget": 0.05,
+   "crash": "B:30",
+   "pass": true,
+   "wall_s": 50.236,
+   "expected_loss_tokens": 14107.0,
+   "per_agent_loss": {
+    "A": 5810.9,
+    "B": 10314.3,
+    "C": 10667.7,
+    "D": 29634.9
+   },
+   "worst_tokens": 150000,
+   "overhead": 0.0676,
+   "scheduled": {
+    "A": 14,
+    "B": 5,
+    "C": 5,
+    "D": 14
+   },
+   "crash_lost_tokens": 16000,
+   "crash_lost_steps": 4
+  },
+  {
+   "policy": "most_unsaved",
+   "budget": 0.05,
+   "crash": "B:30",
+   "pass": true,
+   "wall_s": 50.669,
+   "expected_loss_tokens": 11267.2,
+   "per_agent_loss": {
+    "A": 8894.2,
+    "B": 11310.4,
+    "C": 10155.6,
+    "D": 14708.6
+   },
+   "worst_tokens": 90000,
+   "overhead": 0.0672,
+   "scheduled": {
+    "A": 11,
+    "B": 6,
+    "C": 5,
+    "D": 17
+   },
+   "crash_lost_tokens": 32000,
+   "crash_lost_steps": 8
+  },
+  {
+   "policy": "priority",
+   "budget": 0.05,
+   "crash": "B:30",
+   "pass": true,
+   "wall_s": 50.593,
+   "expected_loss_tokens": 12956.8,
+   "per_agent_loss": {
+    "A": 8039.8,
+    "B": 12903.0,
+    "C": 14219.9,
+    "D": 16664.4
+   },
+   "worst_tokens": 120000,
+   "overhead": 0.0681,
+   "scheduled": {
+    "A": 11,
+    "B": 6,
+    "C": 5,
+    "D": 16
+   },
+   "crash_lost_tokens": 32000,
+   "crash_lost_steps": 8
+  }
+ ]
+}

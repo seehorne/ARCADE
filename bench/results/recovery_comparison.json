@@ -140,7 +140,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 9.929,
+      "left_out": [],
+      "wall_s": 8.772,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -179,7 +180,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 9.87,
+      "left_out": [],
+      "wall_s": 8.785,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -224,7 +226,8 @@
         "C",
         "D"
       ],
-      "wall_s": 10.338,
+      "left_out": [],
+      "wall_s": 8.833,
       "faults": 1,
       "verifications": 3,
       "injected": [
@@ -269,9 +272,10 @@
         "C",
         "D"
       ],
-      "wall_s": 10.475,
+      "left_out": [],
+      "wall_s": 10.385,
       "faults": 1,
-      "verifications": 3,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -286,7 +290,7 @@
       "strategy": "forward_only",
       "pass": true,
       "tasks_passed": 4,
-      "stale_tests": 2,
+      "stale_tests": 0,
       "steps": 31,
       "extra_steps": 4,
       "steps_by_agent": {
@@ -308,9 +312,12 @@
         "B"
       ],
       "over": [],
-      "wall_s": 5.904,
+      "left_out": [
+        "B@v1"
+      ],
+      "wall_s": 6.246,
       "faults": 1,
-      "verifications": 1,
+      "verifications": 2,
       "injected": [
         {
           "agent": "A",
@@ -348,7 +355,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 15.097,
+      "left_out": [],
+      "wall_s": 13.314,
       "faults": 1,
       "verifications": 6,
       "injected": [
@@ -389,9 +397,10 @@
         "D"
       ],
       "over": [],
-      "wall_s": 9.931,
+      "left_out": [],
+      "wall_s": 10.095,
       "faults": 1,
-      "verifications": 3,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -433,7 +442,8 @@
       "over": [
         "C"
       ],
-      "wall_s": 16.518,
+      "left_out": [],
+      "wall_s": 14.77,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -477,9 +487,10 @@
       "over": [
         "C"
       ],
-      "wall_s": 17.739,
+      "left_out": [],
+      "wall_s": 16.509,
       "faults": 1,
-      "verifications": 7,
+      "verifications": 8,
       "injected": [
         {
           "agent": "A",
@@ -517,9 +528,10 @@
         "D"
       ],
       "over": [],
-      "wall_s": 8.852,
+      "left_out": [],
+      "wall_s": 9.263,
       "faults": 1,
-      "verifications": 3,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -560,7 +572,8 @@
         "B",
         "D"
       ],
-      "wall_s": 15.234,
+      "left_out": [],
+      "wall_s": 13.297,
       "faults": 1,
       "verifications": 6,
       "injected": [
@@ -601,9 +614,10 @@
       "over": [
         "B"
       ],
-      "wall_s": 10.362,
+      "left_out": [],
+      "wall_s": 10.143,
       "faults": 1,
-      "verifications": 3,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -647,7 +661,8 @@
         "C",
         "D"
       ],
-      "wall_s": 16.605,
+      "left_out": [],
+      "wall_s": 14.485,
       "faults": 1,
       "verifications": 7,
       "injected": [
@@ -693,9 +708,10 @@
         "C",
         "D"
       ],
-      "wall_s": 17.805,
+      "left_out": [],
+      "wall_s": 16.516,
       "faults": 1,
-      "verifications": 7,
+      "verifications": 8,
       "injected": [
         {
           "agent": "A",
@@ -730,9 +746,10 @@
       "rolled_back": [],
       "missed": [],
       "over": [],
-      "wall_s": 8.92,
+      "left_out": [],
+      "wall_s": 9.195,
       "faults": 1,
-      "verifications": 3,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -769,7 +786,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 4.332,
+      "left_out": [],
+      "wall_s": 3.563,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -807,7 +825,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 4.35,
+      "left_out": [],
+      "wall_s": 3.853,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -852,7 +871,8 @@
         "C",
         "D"
       ],
-      "wall_s": 124.504,
+      "left_out": [],
+      "wall_s": 123.847,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -890,7 +910,8 @@
       ],
       "missed": [],
       "over": [],
-      "wall_s": 3.753,
+      "left_out": [],
+      "wall_s": 3.064,
       "faults": 1,
       "verifications": 0,
       "injected": [
@@ -907,22 +928,22 @@
       "pass": true,
       "tasks_passed": 4,
       "stale_tests": 0,
-      "steps": 45,
-      "extra_steps": 19,
+      "steps": 44,
+      "extra_steps": 18,
       "steps_by_agent": {
         "A": 11,
         "B": 12,
         "C": 12,
-        "D": 10
+        "D": 9
       },
       "extra_by_agent": {
         "A": 4,
         "B": 6,
         "C": 6,
-        "D": 3
+        "D": 2
       },
-      "discarded_steps": 19,
-      "clean_extra_steps": 15,
+      "discarded_steps": 18,
+      "clean_extra_steps": 14,
       "rolled_back": [
         "A",
         "B",
@@ -935,9 +956,10 @@
         "C",
         "D"
       ],
-      "wall_s": 6.868,
+      "left_out": [],
+      "wall_s": 9.374,
       "faults": 1,
-      "verifications": 0,
+      "verifications": 4,
       "injected": [
         {
           "agent": "A",
@@ -980,7 +1002,8 @@
         "C",
         "D"
       ],
-      "wall_s": 7.517,
+      "left_out": [],
+      "wall_s": 5.546,
       "faults": 1,
       "verifications": 0,
       "injected": [

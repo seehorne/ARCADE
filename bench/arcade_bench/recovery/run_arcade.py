@@ -47,7 +47,7 @@ from .checkpoint import snapshot_commit, write_tree
 from .controller import RecoveryController
 from .fault_target import ArcadeTarget
 from .faults import CrashInjector, FaultInjector
-from .scripted import SCENARIOS
+from .scripted import SCENARIOS, WORKLOADS
 from .tracking import TrackerBridge
 from .verify import HiddenTestVerifier
 
@@ -207,16 +207,17 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                verification: str = "gate", verify: set[str] | None = None, inject: bool = True,
                kill: str | None = None, run_dir: Path | None = None, keep_workspace: bool = False,
                resume: bool = False, fault: str | None = None, fault_interval_s: float = 5.0,
-               fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0, checkpoint_policy: str = "every_step",
-               checkpoint_budget: float = 0.05, scripted_tokens: dict[str, int] | None = None,
-               **agent_kwargs) -> dict:
+               fault_time_scale: float = 1.0, scripted_pace_s: float | dict[str, float] = 0.0,
+               checkpoint_policy: str = "every_step", checkpoint_budget: float = 0.05,
+               scripted_tokens: dict[str, int] | None = None, crash: str | None = None, **agent_kwargs) -> dict:
     """``fault``: run one of Michela's ``arcade_faults`` (an id, or ``none`` for a probed control) through
     :class:`~arcade_bench.recovery.fault_target.ArcadeTarget`. The scenario's own fault is then off and every
     publish is verified, unless ``verify`` says otherwise.
 
     ``checkpoint_policy`` / ``checkpoint_budget``: how step checkpoints are scheduled (``ckpt_schedule.py``).
     ``scripted_tokens``: tokens each scripted agent reports per step (agent -> tokens), so that the scheduler has
-    unequal work to rank; scripted agents spend nothing real."""
+    unequal work to rank; scripted agents spend nothing real. ``scripted_pace_s`` may also be per agent.
+    ``crash``: ``AGENT:STEP``, an in-process crash of that agent at that step, recovered by the strategy."""
     if resume:
         if run_dir is None:
             raise ValueError("resume needs the run directory")
@@ -230,7 +231,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-arcade-{uuid.uuid4().hex[:6]}"
         run_dir = (Path(run_dir) if run_dir else RUNS_DIR / run_id).resolve()
         run_dir.mkdir(parents=True, exist_ok=False)
-        scenario = SCENARIOS.get(scripted) if scripted else None
+        scenario = (SCENARIOS.get(scripted) or WORKLOADS.get(scripted)) if scripted else None
         if scenario is not None and verify is None and fault is None:
             verify = set(scenario.verify)
         inject = inject and fault is None
@@ -239,19 +240,20 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                "inject": inject, "kill": kill, "fault": fault, "fault_interval_s": fault_interval_s,
                "fault_time_scale": fault_time_scale, "scripted_pace_s": scripted_pace_s,
                "checkpoint_policy": checkpoint_policy, "checkpoint_budget": checkpoint_budget,
-               "scripted_tokens": scripted_tokens,
+               "scripted_tokens": scripted_tokens, "crash": crash,
                "model_name": model_name if scripted is None else f"scripted-{scripted}",
                "agent_kwargs": agent_kwargs, "started_at": datetime.now(timezone.utc).isoformat()}
         (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=2))
     run_id, scripted, strategy = cfg["run_id"], cfg["scripted"], cfg["strategy"]
     agent_kwargs = {**cfg.get("agent_kwargs", {}), **agent_kwargs}
-    scenario = SCENARIOS.get(scripted) if scripted else None
+    scenario = (SCENARIOS.get(scripted) or WORKLOADS.get(scripted)) if scripted else None
     ts = TaskSet.load(cfg["taskset"])
     ids = ts.topo_order()
     if scenario is not None:
         models = scenario.models(ts, run_dir / "coordination")
+        pace = cfg.get("scripted_pace_s", 0.0)
         for tid, m in models.items():
-            m.pace_s = cfg.get("scripted_pace_s", 0.0)
+            m.pace_s = float(pace.get(tid, 0.0)) if isinstance(pace, dict) else pace
             m.tokens_per_step = int((cfg.get("scripted_tokens") or {}).get(tid, 0))
     model_name = cfg["model_name"]
 
@@ -272,6 +274,9 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     crashes = []
     if scenario is not None and scenario.crash and cfg["inject"]:
         crashes.append(CrashInjector(state_file=faults / "crash.json", kind="exception", **scenario.crash))
+    if cfg.get("crash"):
+        who, step = cfg["crash"].split(":")
+        crashes.append(CrashInjector(state_file=faults / "crash-arg.json", agent=who, at_step=int(step)))
     if cfg.get("kill"):
         who, step = cfg["kill"].split(":")
         crashes.append(CrashInjector(state_file=faults / "kill.json", agent=who, at_step=int(step), kind="kill"))
@@ -455,12 +460,15 @@ def main() -> None:
     parser.add_argument("--step-limit", type=int, default=50)
     parser.add_argument("--cost-limit", type=float, default=3.0, help="Per agent")
     parser.add_argument("--keep-workspace", action="store_true")
-    parser.add_argument("--scripted", choices=sorted(SCENARIOS), help="Zero-cost scripted scenario; no API calls")
+    parser.add_argument("--scripted", choices=sorted(SCENARIOS) + sorted(WORKLOADS),
+                        help="Zero-cost scripted scenario; no API calls")
     parser.add_argument("--strategy", default="arcade", choices=sorted(RECOVERY_STRATEGIES))
     parser.add_argument("--verification", default="gate", choices=["gate", "optimistic"])
     parser.add_argument("--verify", default=None,
                         help="Comma-separated agents whose publishes are verified (default: all, or the scenario's)")
     parser.add_argument("--no-inject", action="store_true", help="Run the scenario without its fault (reference)")
+    parser.add_argument("--crash", default=None, metavar="AGENT:STEP",
+                        help="Crash that agent in-process at that step (recovered by the strategy)")
     parser.add_argument("--kill", default=None, metavar="AGENT:STEP",
                         help="Kill the whole process at that agent's step (test --resume)")
     parser.add_argument("--fault", default=None, metavar="ID",
@@ -483,7 +491,8 @@ def main() -> None:
                        keep_workspace=args.keep_workspace, scripted=args.scripted, strategy=args.strategy,
                        verification=args.verification,
                        verify=set(args.verify.split(",")) if args.verify else None,
-                       inject=not args.no_inject, kill=args.kill, run_dir=args.run_dir, fault=args.fault,
+                       inject=not args.no_inject, kill=args.kill, crash=args.crash, run_dir=args.run_dir,
+                       fault=args.fault,
                        fault_interval_s=args.fault_interval, fault_time_scale=args.fault_time_scale,
                        scripted_pace_s=args.pace, checkpoint_policy=args.checkpoint_policy,
                        checkpoint_budget=args.checkpoint_budget)

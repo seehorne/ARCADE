@@ -26,6 +26,15 @@ def test_t2_late_detection_needs_the_cascade(tmp_path):
     assert rolled(no_cascade) == ["B"] and stale_tests(no_cascade) == 1 and stale_tests(arcade) == 0
 
 
+
+def test_t1_forward_only_leaves_b_out_of_the_final_product(tmp_path):
+    arcade, forward = run(tmp_path, "T1", "arcade"), run(tmp_path, "T1", "forward_only")
+    # B@v1 was built on the faulty A@v2. Its check fails, so D's pull of B never gets it. forward_only only tells A
+    # to fix, so B never publishes again, and the final integration cannot merge B@v1 into D's version: B's own work
+    # (its golden snapshot) is missing. The product passes only because D's scripted merge writes B's method itself.
+    assert forward["pass"] and rolled(forward) == [] and forward["integration"]["skipped"] == ["B@v1"]
+    assert arcade["pass"] and rolled(arcade) == ["B"] and arcade["integration"]["skipped"] == []
+
 def test_t4_is_the_honest_counter_case(tmp_path):
     arcade, forward = run(tmp_path, "T3", "arcade"), run(tmp_path, "T3", "forward_only")
     assert forward["pass"] and rolled(forward) == []  # nobody's own work depends on the bug
