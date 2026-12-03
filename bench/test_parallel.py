@@ -32,6 +32,17 @@ def test_real_parallel_baselines(tmp_path, mode):
     assert all(a["state"] == "done" for a in manager_snapshot["agents"].values())
     assert (run_dir / "manager" / "events.jsonl").is_file()
     assert (run_dir / "manager" / "decisions.jsonl").is_file()
+    # Part 1 tracking: real line counts reach the manager, every event accepted.
+    for tid, agent in r["agents"].items():
+        assert agent["tracking"]["sink_errors"] == []
+        assert (run_dir / "agents" / tid / "states.jsonl").is_file()
+        assert manager_snapshot["agents"][tid]["metrics"]["commands"] == 2
+    lines = sum(
+        f["added"] for a in manager_snapshot["agents"].values() for f in a["file_changes"].values()
+    )
+    assert lines > 0
+    if mode == "isolated":
+        assert "tinydb/utils.py" in manager_snapshot["agents"]["A"]["file_changes"]
     assert r["artifacts"]["manager"] == "manager/snapshot.json"
     for tid, agent in r["agents"].items():
         assert agent["pass"]

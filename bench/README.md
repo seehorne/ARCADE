@@ -9,6 +9,14 @@ The manager consumes Part 1 state-change events, derives DAG-aware wait/readines
 decisions, coordinates auditable task transfers, and emits the versioned snapshot
 that Part 3 will use. See [MANAGER.md](MANAGER.md) for its contract and design.
 
+The Part 1 tracker wraps each agent in parallel runs. It logs state changes
+(codebase work, waits, non-codebase work, done) with per-file line counts, tokens,
+and complexity metrics to `agents/<task>/states.jsonl`, and feeds them to the manager.
+See [TRACKER.md](TRACKER.md).
+
+Part 3 (versioned publish/pull, dependency-aware rollback, crash recovery) adds an `arcade`
+mode next to the two baselines. See [RECOVERY.md](RECOVERY.md).
+
 ## Quick start
 
 Requires Python 3.10+ and git. Run these from the repo root.

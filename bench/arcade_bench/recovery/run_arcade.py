@@ -1,0 +1,391 @@
+"""ARCADE mode: four agents in isolated worktrees that exchange versions, with dependency-aware recovery.
+
+This runs on the same harness as ``run_parallel``'s isolated and shared baselines: the same agents
+(``build_agent``), the same ``RecordingEnvironment`` telemetry, the same Part 1 tracker feeding the same
+Part 2 manager, the same grading, and the same ``result.json`` layout. On top of that:
+
+* agents share code only through ``arcade-publish`` / ``arcade-pull <TASK>`` (see ``exchange.py``);
+* a ``RecoveryController`` takes checkpoints, verifies publishes, and runs recovery with the chosen
+  ``--strategy`` (``arcade`` or one of the comparison strategies);
+* the final product is the sink task's latest version plus every producer's latest version
+  (``GitExchange.integrate``).
+
+Run from ``bench/``:
+
+    ../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T1                 # zero cost
+    ../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T2 --strategy no_cascade
+    ../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T1 --run-dir X --kill D:2   # dies
+    ../.venv/bin/python -m arcade_bench.recovery.run_arcade --resume X                     # carries on
+    ../.venv/bin/python -m arcade_bench.recovery.run_arcade                                # live; API key
+
+Output goes to ``bench/runs/<run_id>/``: everything ``run_parallel`` writes, plus ``recovery/``
+(``events.json``, ``summary.json``, ``state.json``), ``faults/`` (what was injected) and ``run_config.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .. import RUNS_DIR, TESTBED
+from ..agent import DEFAULT_MODEL, build_agent
+from ..manager import AgentManager, AgentState, EventKind, ManagerJournal, StateEvent
+from ..run_parallel import RecordingEnvironment, command_metrics, contention_metrics, dependency_order
+from ..run_single import summarize_tokens
+from ..tasks import TaskSet, create_worktree, grade, remove_worktree, workspace_diff
+from ..tracker import AgentTracker, WorkspaceObserver, agent_token_source, dag_metrics
+from .baselines import RECOVERY_STRATEGIES
+from .checkpoint import snapshot_commit, write_tree
+from .controller import RecoveryController
+from .faults import CrashInjector, FaultInjector
+from .scripted import SCENARIOS
+from .tracking import TrackerBridge
+from .verify import HiddenTestVerifier
+
+
+def arcade_prompt(ts: TaskSet, task_id: str, workdir: Path) -> str:
+    deps = ts.tasks[task_id].deps
+    others = ", ".join(t for t in ts.topo_order() if t != task_id)
+    prereqs = "\n\n".join(f"Task {tid} (prerequisite, built by agent {tid}):\n{ts.tasks[tid].prompt}"
+                          for tid in dependency_order(ts, task_id) if tid != task_id)
+    pull_hint = (f"Your prerequisites are {', '.join(deps)}. Do not re-implement them: run `arcade-pull <TASK>` for "
+                 "each one. A pull waits until that agent has published, then merges its latest version into your "
+                 "workspace. Pull again whenever you need a newer version. "
+                 if deps else "You have no prerequisites. ")
+    return (
+        f"You are agent {task_id}. Agents {others} work at the same time, each in its own copy of the repository, "
+        "and all of you start from the same bare base commit. Code moves between agents only through two commands. "
+        "Run each one as a command of its own, never combined with `&&`, `;` or `cd`:\n"
+        "- `arcade-publish`: publish the current state of your workspace as a new version other agents can pull.\n"
+        "- `arcade-pull <TASK>`: merge the latest published version of TASK into your workspace. Conflicts are left "
+        "as <<<<<<< markers for you to resolve.\n"
+        f"{pull_hint}Publish as soon as your own task works, because other agents may be waiting for it, and "
+        "publish again after every fix. Messages that start with 'ARCADE recovery:' come from the coordinator; "
+        "follow them.\n"
+        "Do not commit, stage, reset, checkout, or otherwise mutate Git metadata. Edit source files directly. "
+        f"The repository is at {workdir}; commands already run there. "
+        "Run tests with `python -m pytest -q -o addopts= tests`.\n\n"
+        f"Task {task_id} (your assignment):\n{ts.tasks[task_id].prompt}"
+        + (f"\n\nFor reference only:\n\n{prereqs}" if prereqs else "")
+    )
+
+
+def sinks(ts: TaskSet) -> list[str]:
+    used = {d for t in ts.tasks.values() for d in t.deps}
+    return [t for t in ts.topo_order() if t not in used]
+
+
+# ---- resume helpers ----------------------------------------------------------------------------
+def _replay_manager(run_dir: Path, manager_factory) -> AgentManager:
+    """Rebuild the Part 2 manager after a process death: replay its journal, then close open states."""
+    old = run_dir / "manager"
+    n = sum(1 for _ in run_dir.glob("manager.pre-crash-*"))
+    moved = run_dir / f"manager.pre-crash-{n}"
+    if old.exists():
+        old.rename(moved)
+    manager = manager_factory()
+    events = moved / "events.jsonl"
+    if events.is_file():
+        for line in events.read_text().splitlines():
+            if line.strip():
+                manager.ingest(json.loads(line))
+    for agent_id, info in manager.snapshot()["agents"].items():
+        state = info.get("state")
+        if state and state != AgentState.DONE.value:
+            manager.ingest(StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
+                                      state=AgentState(state), timestamp=time.time(),
+                                      details={"interrupted": "process restart"}))
+    return manager
+
+
+def _seed_tracker(tracker: AgentTracker, states: Path) -> None:
+    """Carry Part 1's cumulative counters over a process restart (its token metrics come from the agent)."""
+    if not states.is_file():
+        return
+    events = [json.loads(line) for line in states.read_text().splitlines() if line.strip()]
+    if not events:
+        return
+    metrics = events[-1].get("details", {}).get("metrics", {})
+    tracker.commands = int(metrics.get("commands", 0))
+    tracker.failed_commands = int(metrics.get("failed_commands", 0))
+    files: dict[str, dict[str, int]] = {}
+    for e in events:
+        if e["kind"] == "end" and e["state"] == AgentState.WORKING_CODEBASE.value:
+            for f in e.get("details", {}).get("files", []):
+                t = files.setdefault(f["path"], {"added": 0, "deleted": 0})
+                t["added"] += f["added"]
+                t["deleted"] += f["deleted"]
+    tracker.files = files
+
+
+def _observer_with_base_baseline(wd: Path, base: str, scratch: Path) -> WorkspaceObserver:
+    """A fresh observer whose complexity baseline is the base commit, not the crashed worktree."""
+    current = snapshot_commit(wd, scratch / f"index-resume-{wd.name}", "arcade resume")
+    write_tree(wd, base)
+    observer = WorkspaceObserver(wd)
+    write_tree(wd, current)
+    return observer
+
+
+def _load_agent(agent, artifact_dir: Path) -> bool:
+    traj = artifact_dir / "trajectory.json"
+    if not traj.is_file():
+        return False
+    data = json.loads(traj.read_text())
+    agent.messages = data["messages"]
+    agent.cost = float(data["info"]["model_stats"]["instance_cost"])
+    agent.n_calls = int(data["info"]["model_stats"]["api_calls"])
+    steps = artifact_dir / "steps.json"
+    if steps.is_file():
+        agent.step_log = json.loads(steps.read_text())
+    commands = artifact_dir / "commands.json"
+    if commands.is_file():
+        agent.env.commands.extend(json.loads(commands.read_text()))
+    return True
+
+
+# ---- the run -----------------------------------------------------------------------------------
+def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAULT_MODEL,
+               models: dict | None = None, scripted: str | None = None, strategy: str = "arcade",
+               verification: str = "gate", verify: set[str] | None = None, inject: bool = True,
+               kill: str | None = None, run_dir: Path | None = None, keep_workspace: bool = False,
+               resume: bool = False, **agent_kwargs) -> dict:
+    if resume:
+        if run_dir is None:
+            raise ValueError("resume needs the run directory")
+        run_dir = Path(run_dir).resolve()
+        cfg = json.loads((run_dir / "run_config.json").read_text())
+    else:
+        if strategy not in RECOVERY_STRATEGIES:
+            raise ValueError(f"unknown strategy {strategy!r}")
+        run_id = f"{datetime.now():%Y%m%d-%H%M%S}-arcade-{uuid.uuid4().hex[:6]}"
+        run_dir = (Path(run_dir) if run_dir else RUNS_DIR / run_id).resolve()
+        run_dir.mkdir(parents=True, exist_ok=False)
+        scenario = SCENARIOS.get(scripted) if scripted else None
+        if scenario is not None and verify is None:
+            verify = set(scenario.verify)
+        cfg = {"run_id": run_dir.name, "taskset": taskset_name, "scripted": scripted, "strategy": strategy,
+               "verification": verification, "verify": sorted(verify) if verify is not None else None,
+               "inject": inject, "kill": kill, "model_name": model_name if scripted is None else f"scripted-{scripted}",
+               "agent_kwargs": agent_kwargs, "started_at": datetime.now(timezone.utc).isoformat()}
+        (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=2))
+    run_id, scripted, strategy = cfg["run_id"], cfg["scripted"], cfg["strategy"]
+    agent_kwargs = {**cfg.get("agent_kwargs", {}), **agent_kwargs}
+    scenario = SCENARIOS.get(scripted) if scripted else None
+    ts = TaskSet.load(cfg["taskset"])
+    ids = ts.topo_order()
+    if scenario is not None:
+        models = scenario.models(ts, run_dir / "coordination")
+    model_name = cfg["model_name"]
+
+    deps = {tid: task.deps for tid, task in ts.tasks.items()}
+
+    def new_manager() -> AgentManager:
+        return AgentManager(deps, assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"))
+
+    manager = _replay_manager(run_dir, new_manager) if resume else new_manager()
+    verify = set(cfg["verify"]) if cfg["verify"] is not None else None
+    verifier = HiddenTestVerifier(ts, run_dir / "verify", check=verify)
+    trackers: dict[str, AgentTracker] = {}
+    bridge = TrackerBridge(trackers)
+    faults = run_dir / "faults"
+    fault = (FaultInjector(state_file=faults / "fault.json", **scenario.fault)
+             if scenario is not None and scenario.fault and cfg["inject"] else None)
+    crashes = []
+    if scenario is not None and scenario.crash and cfg["inject"]:
+        crashes.append(CrashInjector(state_file=faults / "crash.json", kind="exception", **scenario.crash))
+    if cfg.get("kill"):
+        who, step = cfg["kill"].split(":")
+        crashes.append(CrashInjector(state_file=faults / "kill.json", agent=who, at_step=int(step), kind="kill"))
+    controller = RecoveryController(run_dir, TESTBED, ts.base_commit, run_id=run_id, verifier=verifier,
+                                    strategy=strategy, verification=cfg["verification"], on_state=bridge,
+                                    on_files_changed=bridge.absorb,
+                                    publish_hooks=[fault.before_publish] if fault else ())
+    if resume:
+        workdirs = {tid: run_dir / "workspaces" / tid for tid in ids}
+    else:
+        workdirs = {tid: create_worktree(run_dir / "workspaces" / tid, ts.base_commit) for tid in ids}
+    created = list(workdirs.values())
+    clock = time.perf_counter()
+    try:
+        agents, loaded = {}, {}
+        for tid in ids:
+            artifact_dir = run_dir / "agents" / tid
+            artifact_dir.mkdir(parents=True, exist_ok=resume)
+            agent = build_agent(workdirs[tid], model_name=model_name,
+                                model=models[tid] if models is not None else None,
+                                trajectory_path=artifact_dir / "trajectory.json", **agent_kwargs)
+            observer = (_observer_with_base_baseline(workdirs[tid], ts.base_commit, run_dir / "recovery")
+                        if resume else WorkspaceObserver(workdirs[tid]))
+            trackers[tid] = AgentTracker(
+                tid, tid, sink=manager.ingest, log_path=artifact_dir / "states.jsonl", observer=observer,
+                token_source=agent_token_source(agent), static_metrics=dag_metrics(deps, tid))
+            agent.env = RecordingEnvironment(agent=agent, tracker=trackers[tid], **agent.env.config.model_dump())
+            if resume:
+                _seed_tracker(trackers[tid], artifact_dir / "states.jsonl")
+                loaded[tid] = _load_agent(agent, artifact_dir)
+                agent.extra_template_vars |= {"task": arcade_prompt(ts, tid, workdirs[tid])}
+            controller.attach(tid, agent, workdirs[tid])
+            for crash in crashes:
+                if crash.agent == tid:
+                    agent.step_hooks.insert(0, crash.hook)  # before the controller's checkpoint: a mid-step crash
+            agent.step_hooks.append(trackers[tid].on_step)
+            agents[tid] = agent
+        how = {tid: "fresh" for tid in ids}
+        if resume:
+            controller.load_state()
+            for tid in ids:
+                if not loaded[tid]:
+                    controller.slots[tid].ckpt_count = 0  # no conversation on disk: start that agent over
+            how = controller.prepare_resume()
+        barrier = threading.Barrier(len(ids))
+
+        def execute(tid: str) -> dict:
+            agent, tracker = agents[tid], trackers[tid]
+            barrier.wait(timeout=30)
+            start, timer, error = time.time(), time.perf_counter(), None
+            tracker.begin({"mode": "arcade", "strategy": strategy, "resumed": how[tid] if resume else False})
+            try:
+                result = controller.run_agent(tid, arcade_prompt(ts, tid, workdirs[tid]),
+                                              resume=resume and how[tid] != "fresh")
+            except Exception as exc:  # noqa: BLE001
+                result, error = {"exit_status": type(exc).__name__}, repr(exc)
+            tracker.finish(exit_status=result.get("exit_status", ""), error=error)  # no-op if already done
+            commands = agent.env.commands
+            metrics = command_metrics(commands, agent.step_log)
+            stats = controller.summary()["agents"][tid] | {"external_changes": bridge.external_summary(tid)}
+            metrics["wasted_tokens"] = stats["discarded_tokens"]
+            return {
+                "task_id": tid, "model": model_name, "exit_status": result.get("exit_status", ""),
+                "workspace": str(workdirs[tid]),
+                "limits": {"steps": agent.config.step_limit, "cost_usd": agent.config.cost_limit,
+                           "wall_time_s": agent.config.wall_time_limit_seconds},
+                "error": error, "started_at": start, "finished_at": time.time(),
+                "agent_wall_time_s": round(time.perf_counter() - timer, 3),
+                "n_steps": len(agent.step_log), "tokens": summarize_tokens(agent.step_log),
+                "cost_usd": round(agent.cost, 6), "steps": agent.step_log,
+                "commands": commands, "metrics": metrics, "recovery": stats, "tracking": tracker.summary(),
+                "artifacts": {"trajectory": "trajectory.json", "patch": "agent.patch", "states": "states.jsonl"},
+            }
+
+        agent_clock = time.perf_counter()
+        out: dict[str, dict] = {}
+        threads = [threading.Thread(target=lambda t=tid: out.__setitem__(t, execute(t)), name=f"agent-{tid}")
+                   for tid in ids]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        controller.stop()
+        records = {tid: out[tid] for tid in ids}
+        parallel_wall = round(time.perf_counter() - agent_clock, 3)
+
+        for tid in ids:
+            (run_dir / "agents" / tid / "agent.patch").write_text(workspace_diff(workdirs[tid]))
+            records[tid]["test"] = grade(ts, tid, workdirs[tid])
+            records[tid]["pass"] = records[tid]["test"]["pass"]
+            records[tid]["grading_scope"] = "own_workspace"
+            manager.record_task_result(tid, successful=records[tid]["pass"], details={
+                "verification_scope": "own_workspace",
+                "hidden_ok": records[tid]["test"]["hidden"]["ok"],
+                "regression_ok": records[tid]["test"]["regression"]["ok"],
+            })
+            (run_dir / "agents" / tid / "result.json").write_text(json.dumps(records[tid], indent=2, default=str))
+
+        final = create_worktree(run_dir / "workspaces" / "integration", ts.base_commit)
+        created.append(final)
+        integration = controller.exchange.integrate(ids, sinks(ts), final)
+        (run_dir / "combined.patch").write_text(workspace_diff(final))
+        final_tests = {tid: grade(ts, tid, final) for tid in ids}
+        for tid, test in final_tests.items():
+            manager.record_task_result(tid, successful=test["pass"], details={
+                "verification_scope": "final_integrated_workspace",
+                "hidden_ok": test["hidden"]["ok"], "regression_ok": test["regression"]["ok"],
+            })
+        controller.save()
+        snap = manager.snapshot()
+        summary = controller.summary()
+        record = {
+            "run_id": run_id, "mode": "arcade", "taskset": ts.name, "base_commit": ts.base_commit,
+            "deps_mode": "none", "scripted": scripted is not None, "scenario": scripted, "strategy": strategy,
+            "verification": cfg["verification"], "resumed": how if resume else None,
+            "started_at": cfg["started_at"], "parallel_agent_wall_time_s": parallel_wall,
+            "total_wall_time_s": round(time.perf_counter() - clock, 3),
+            "tokens": summarize_tokens([r["tokens"] for r in records.values()]),
+            "cost_usd": round(sum(r["cost_usd"] for r in records.values()), 6),
+            "agents": records,
+            "integration": {"applicable": True, **integration},
+            "contention": contention_metrics(records, "arcade"),
+            "final_tests": final_tests,
+            "tasks_passed": sum(t["pass"] for t in final_tests.values()),
+            "pass": all(t["pass"] for t in final_tests.values()),
+            "recovery": {k: summary[k] for k in ("strategy", "verification", "faults", "latest_versions",
+                                                 "blocked_versions", "verify_errors", "checkpoint_ms",
+                                                 "restore_ms")}
+                        | {"verifications": verifier.history,
+                           "plans": [r["plan"] for r in summary["recoveries"] if "plan" in r],
+                           "injected": [i.record for i in ([fault] if fault else []) + crashes if i.fired]},
+            "manager": {"schema_version": snap["schema_version"], "event_count": snap["event_count"],
+                        "decision_count": snap["decision_count"], "transfer_count": snap["transfer_count"]},
+            "artifacts": {"patch": "combined.patch", "manager": "manager/snapshot.json",
+                          "recovery": "recovery/summary.json", "events": "recovery/events.json"},
+        }
+        manager.write_snapshot()
+        (run_dir / "result.json").write_text(json.dumps(record, indent=2, default=str))
+        return record | {"run_dir": str(run_dir)}
+    except Exception as exc:
+        manager.write_snapshot()
+        controller.save()
+        (run_dir / "error.json").write_text(json.dumps({"run_id": run_id, "error": repr(exc),
+                                                        "exit_status": type(exc).__name__}, indent=2))
+        raise
+    finally:
+        controller.stop()
+        if not keep_workspace:
+            for workdir in reversed(created):
+                remove_worktree(workdir)
+            for leftover in (run_dir / "verify").glob("*") if (run_dir / "verify").is_dir() else []:
+                remove_worktree(leftover)
+            controller.cleanup_refs()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--step-limit", type=int, default=50)
+    parser.add_argument("--cost-limit", type=float, default=3.0, help="Per agent")
+    parser.add_argument("--keep-workspace", action="store_true")
+    parser.add_argument("--scripted", choices=sorted(SCENARIOS), help="Zero-cost scripted scenario; no API calls")
+    parser.add_argument("--strategy", default="arcade", choices=sorted(RECOVERY_STRATEGIES))
+    parser.add_argument("--verification", default="gate", choices=["gate", "optimistic"])
+    parser.add_argument("--verify", default=None,
+                        help="Comma-separated agents whose publishes are verified (default: all, or the scenario's)")
+    parser.add_argument("--no-inject", action="store_true", help="Run the scenario without its fault (reference)")
+    parser.add_argument("--kill", default=None, metavar="AGENT:STEP",
+                        help="Kill the whole process at that agent's step (test --resume)")
+    parser.add_argument("--run-dir", type=Path, default=None)
+    parser.add_argument("--resume", type=Path, default=None, metavar="RUN_DIR",
+                        help="Continue a run whose process died")
+    args = parser.parse_args()
+    if args.resume is not None:
+        r = run_arcade(resume=True, run_dir=args.resume, keep_workspace=args.keep_workspace)
+    else:
+        r = run_arcade(model_name=args.model, step_limit=args.step_limit, cost_limit=args.cost_limit,
+                       keep_workspace=args.keep_workspace, scripted=args.scripted, strategy=args.strategy,
+                       verification=args.verification,
+                       verify=set(args.verify.split(",")) if args.verify else None,
+                       inject=not args.no_inject, kill=args.kill, run_dir=args.run_dir)
+    rb = {a: rec["recovery"]["rollbacks"] for a, rec in r["agents"].items()}
+    label = "/".join(x for x in ("arcade", r["scenario"], r["strategy"]) if x)
+    print(f"[{label}] pass={r['pass']} tasks={r['tasks_passed']}/4 faults={r['recovery']['faults']} "
+          f"rollbacks={rb} resumed={r['resumed']} wall={r['parallel_agent_wall_time_s']}s cost=${r['cost_usd']}\n"
+          f"-> {r['run_dir']}/result.json")
+
+
+if __name__ == "__main__":
+    main()
