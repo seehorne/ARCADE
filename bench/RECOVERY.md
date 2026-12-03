@@ -313,8 +313,10 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 
 ## Durability: resuming after the process dies
 
-Every agent step saves its conversation, `steps.json` and `commands.json`. Then the controller atomically rewrites
-`recovery/state.json`: the event log, versions, pending recovery directives, holds, and verifier results.
+Every agent step atomically saves its conversation, `steps.json` and `commands.json`. Then the controller atomically
+rewrites `recovery/state.json`: the event log, versions, pending recovery directives, holds, and verifier results. An agent
+that is rolled back and then held saves both before it starts waiting, because the other agents keep rewriting
+`state.json` while it waits, and that file must never be ahead of the conversation.
 `--resume RUN_DIR` rebuilds the run from these files:
 
 - **Agents.** An agent that had submitted, with nothing pending, parks again. An agent with a recovery already
@@ -322,12 +324,22 @@ Every agent step saves its conversation, `steps.json` and `commands.json`. Then 
   so a withdrawn publish would still cascade correctly.
 - **Manager.** The old journal moves to `manager.pre-crash-N/` and is replayed into a fresh manager. States that
   were open are closed as `interrupted`.
-- **Trackers.** They continue the same `states.jsonl`, with their counters carried over.
+- **Trackers.** They continue the same `states.jsonl`, with their counters carried over. A tracker hands each event
+  to the manager before it writes the event to its own log, so a kill between the two leaves the log one event
+  short. The resume first appends whatever the manager journal has and the log lacks, including the `interrupted`
+  closures, marked `"restored_from": "manager_journal"`. The two then agree again.
 - **Verifications** that were in flight are queued again.
+- **Torn lines.** A kill in the middle of appending to `events.jsonl` or `states.jsonl` can leave a half-written
+  last line. The resume drops it (and cuts it from `states.jsonl`, which keeps growing).
 
 `test_resume.py` kills a run with `os._exit` in the middle of a recovery, then resumes it. It checks that the run
-passes, that A still fixes forward, and that no event is rejected. Manual kills at B:6, A:7, D:2 and C:3 all
-resumed to a passing run as well.
+passes, that A still fixes forward, that no event is rejected, and that every agent's `states.jsonl` matches the
+manager journal again, with no state left open. A second kill lands while B is held after its rollback, and checks
+that B's discarded steps are counted once.
+
+Beyond the unit tests, the whole process was killed at every second step of every agent in T1–T5 (95 points) and
+resumed. Every run passed, matched the logs above, rolled back only the agent that was restored, never withdrew a
+version, and each agent discarded at most one more step than without the kill.
 
 ## Recovery model in brief
 

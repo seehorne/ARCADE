@@ -81,36 +81,82 @@ def sinks(ts: TaskSet) -> list[str]:
 
 
 # ---- resume helpers ----------------------------------------------------------------------------
-def _replay_manager(run_dir: Path, manager_factory) -> AgentManager:
-    """Rebuild the Part 2 manager after a process death: replay its journal, then close open states."""
+def _read_jsonl(path: Path, *, repair: bool = False) -> list[dict]:
+    """Records of a JSONL log that a killed process may have been appending to.
+
+    Only the last line can be torn (half written). It is dropped, and with ``repair`` it is also cut from the
+    file, so that later appends stay valid JSONL. A bad line anywhere else is real corruption and raises.
+    """
+    if not path.is_file():
+        return []
+    lines = [line for line in path.read_text().splitlines() if line.strip()]
+    records = []
+    for i, line in enumerate(lines):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if i != len(lines) - 1:
+                raise
+            if repair:
+                path.write_text("".join(x + "\n" for x in lines[:-1]))
+    return records
+
+
+def _replay_manager(run_dir: Path, manager_factory) -> tuple[AgentManager, list[dict]]:
+    """Rebuild the Part 2 manager after a process death: replay its journal, then close open states.
+
+    Returns the manager and every event it accepted, closures included, in Part 1's log format.
+    """
     old = run_dir / "manager"
     n = sum(1 for _ in run_dir.glob("manager.pre-crash-*"))
     moved = run_dir / f"manager.pre-crash-{n}"
     if old.exists():
         old.rename(moved)
     manager = manager_factory()
-    events = moved / "events.jsonl"
-    if events.is_file():
-        for line in events.read_text().splitlines():
-            if line.strip():
-                manager.ingest(json.loads(line))
+    accepted: list[dict] = []
+    for raw in _read_jsonl(moved / "events.jsonl"):
+        manager.ingest(raw)
+        accepted.append(StateEvent.from_dict(raw).to_dict())
     for agent_id, info in manager.snapshot()["agents"].items():
         state = info.get("state")
         if state and state != AgentState.DONE.value:
-            manager.ingest(StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
-                                      state=AgentState(state), timestamp=time.time(),
-                                      details={"interrupted": "process restart"}))
-    return manager
+            closure = StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
+                                 state=AgentState(state), timestamp=time.time(),
+                                 details={"interrupted": "process restart"})
+            manager.ingest(closure)
+            accepted.append(closure.to_dict())
+    return manager, accepted
+
+
+def _restore_tracker_log(states: Path, accepted: list[dict]) -> int:
+    """Make Part 1's log agree with the manager again after a process death.
+
+    The tracker forwards each event to the manager before appending it to its own log, so a death between
+    the two leaves the manager one event ahead. The resume also closes open states in the manager. Both are
+    appended here. Events the manager rejected (``sink_error``) stay in the log and are skipped in the
+    comparison. If the log is not a prefix of the manager's events, nothing is changed. Returns the number
+    of records appended.
+    """
+    logged = _read_jsonl(states, repair=True)
+    key = lambda e: (e["kind"], e["state"], StateEvent.from_dict(e).to_dict()["timestamp"])  # noqa: E731
+    kept = [key(e) for e in logged if "sink_error" not in e]
+    if kept != [key(e) for e in accepted[:len(kept)]]:
+        return 0
+    missing = accepted[len(kept):]
+    if missing:
+        with states.open("a", encoding="utf-8") as handle:
+            for e in missing:
+                handle.write(json.dumps(e | {"restored_from": "manager_journal"}, sort_keys=True) + "\n")
+    return len(missing)
 
 
 def _seed_tracker(tracker: AgentTracker, states: Path) -> None:
     """Carry Part 1's cumulative counters over a process restart (its token metrics come from the agent)."""
-    if not states.is_file():
+    events = _read_jsonl(states)
+    with_metrics = [e for e in events if e.get("details", {}).get("metrics")]
+    if not with_metrics:
         return
-    events = [json.loads(line) for line in states.read_text().splitlines() if line.strip()]
-    if not events:
-        return
-    metrics = events[-1].get("details", {}).get("metrics", {})
+    metrics = with_metrics[-1]["details"]["metrics"]
     tracker.commands = int(metrics.get("commands", 0))
     tracker.failed_commands = int(metrics.get("failed_commands", 0))
     files: dict[str, dict[str, int]] = {}
@@ -188,7 +234,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     def new_manager() -> AgentManager:
         return AgentManager(deps, assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"))
 
-    manager = _replay_manager(run_dir, new_manager) if resume else new_manager()
+    manager, accepted = _replay_manager(run_dir, new_manager) if resume else (new_manager(), [])
     verify = set(cfg["verify"]) if cfg["verify"] is not None else None
     verifier = HiddenTestVerifier(ts, run_dir / "verify", check=verify)
     trackers: dict[str, AgentTracker] = {}
@@ -227,6 +273,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                 token_source=agent_token_source(agent), static_metrics=dag_metrics(deps, tid))
             agent.env = RecordingEnvironment(agent=agent, tracker=trackers[tid], **agent.env.config.model_dump())
             if resume:
+                _restore_tracker_log(artifact_dir / "states.jsonl", [e for e in accepted if e["agent_id"] == tid])
                 _seed_tracker(trackers[tid], artifact_dir / "states.jsonl")
                 loaded[tid] = _load_agent(agent, artifact_dir)
                 agent.extra_template_vars |= {"task": arcade_prompt(ts, tid, workdirs[tid])}

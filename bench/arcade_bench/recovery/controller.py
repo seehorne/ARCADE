@@ -174,7 +174,11 @@ class RecoveryController:
 
     @staticmethod
     def _persist_steps(slot: _Slot) -> None:
-        """Save ``steps.json`` / ``commands.json`` next to the trajectory whenever mini-swe-agent saves it."""
+        """Save ``steps.json`` / ``commands.json`` next to the trajectory whenever mini-swe-agent saves it.
+
+        The trajectory itself is written atomically too. mini-swe-agent truncates the file before writing it, so
+        a process killed in between would leave an empty trajectory that the resume cannot read.
+        """
         agent = slot.agent
         output = getattr(agent.config, "output_path", None)
         if output is None:
@@ -183,7 +187,9 @@ class RecoveryController:
         original = agent.save
 
         def save(path, *extra):
-            out = original(path, *extra)
+            out = original(None, *extra)  # serialize only
+            if path:
+                write_json(path, out)
             write_json(folder / "steps.json", getattr(agent, "step_log", []))
             write_json(folder / "commands.json", getattr(agent.env, "commands", []))
             return out
@@ -203,7 +209,10 @@ class RecoveryController:
     # ---- the step hook -----------------------------------------------------------------------
     def _before_step(self, slot: _Slot) -> None:
         with self._cv:
-            self._apply_directives(slot)
+            if self._apply_directives(slot):
+                # Save before the hold releases the lock. Other agents write state.json while this one waits,
+                # and that state already records the rollback.
+                self._save_slot(slot)
             self._wait_while_held(slot)
             self._apply_directives(slot)  # a newer fault may have arrived while held
             self._reopen_if_exited(slot.agent)
@@ -212,11 +221,17 @@ class RecoveryController:
             slot.ckpt_this_step = slot.ckpt_count == 0 or slot.steps_since_ckpt >= self.checkpoint_every
             if slot.ckpt_this_step:
                 self._checkpoint(slot, "init" if slot.ckpt_count == 0 else "step")
-            # The conversation first, then the controller state. state.json is therefore never ahead of the
-            # trajectory: a recovery it records as applied is visible in the conversation too. If the process
-            # dies between the two writes, the directive is simply applied again, which is idempotent.
-            slot.agent.save(getattr(slot.agent.config, "output_path", None))
-            self._persist()
+            self._save_slot(slot)
+
+    def _save_slot(self, slot: _Slot) -> None:
+        """The conversation first, then the controller state.
+
+        state.json is therefore never ahead of the trajectory: a recovery it records as applied is visible in
+        the conversation too. If the process dies between the two writes, the directive is simply applied
+        again, which is idempotent.
+        """
+        slot.agent.save(getattr(slot.agent.config, "output_path", None))
+        self._persist()
 
     def _checkpoint(self, slot: _Slot, reason: str) -> Checkpoint:
         """``pre-pull`` excludes the in-flight assistant message (its actions have not run yet).
@@ -237,13 +252,14 @@ class RecoveryController:
             tokens=_step_tokens(agent), tree=tree, reason=reason,
         )
 
-    def _apply_directives(self, slot: _Slot) -> None:
-        """Rollbacks first, then notices.
+    def _apply_directives(self, slot: _Slot) -> bool:
+        """Rollbacks first, then notices. Returns whether anything was applied.
 
         A rollback truncates the conversation, so a notice delivered before it would be erased. One example
         is a fix-forward request that was pending when the process died, followed by the restart's own
         restore.
         """
+        applied = bool(slot.directives)
         while slot.directives:
             pending, slot.directives = slot.directives, []
             for kind, payload in sorted(pending, key=lambda d: d[0] != "rollback"):
@@ -252,6 +268,7 @@ class RecoveryController:
                 else:
                     self._reopen_if_exited(slot.agent)
                     self._append_notice(slot, payload["kind"], payload["text"])
+        return applied
 
     def _rollback(self, slot: _Slot, ckpt: Checkpoint, notice: str | None, kind: str) -> None:
         agent = slot.agent
