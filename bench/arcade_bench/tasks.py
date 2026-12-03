@@ -149,14 +149,34 @@ def _pytest(workdir: Path, args: list[str], timeout: int = 120) -> dict:
             "tail": "\n".join(out.strip().splitlines()[-15:])}
 
 
+BASE_TESTS_DIR = ".arcade_base_tests"
+
+
+def _write_base_tests(base_commit: str, dest: Path) -> None:
+    """The original suite exactly as it is at the base commit (agents may edit tests/ in place)."""
+    files = _git("ls-tree", "-r", "--name-only", base_commit, "tests", cwd=TESTBED).split()
+    for f in files:
+        out = dest / f
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(_git("show", f"{base_commit}:{f}", cwd=TESTBED))
+
+
 def grade(taskset: TaskSet, task_id: str, workdir: Path) -> dict:
-    """Run the hidden test for `task_id` plus the existing suite. Leaves the workspace unchanged."""
+    """Hidden test for `task_id`, plus the original suite (from the base commit, not the agents'
+    possibly-edited copy). `agent_tests` runs tests/ as the agents left it, for information only:
+    agent-written tests catching a fault are a detection signal, not a grading criterion.
+    Leaves the workspace unchanged."""
     task = taskset.tasks[task_id]
     hidden_dst = workdir / "tests" / f"test_task_{task_id}.py"
+    base_dir = workdir / BASE_TESTS_DIR
     shutil.copy(task.hidden_test, hidden_dst)
     try:
+        _write_base_tests(taskset.base_commit, base_dir)
         hidden = _pytest(workdir, [str(hidden_dst.relative_to(workdir))])
-        regression = _pytest(workdir, ["tests", f"--ignore={hidden_dst.relative_to(workdir)}"])
+        regression = _pytest(workdir, [f"{BASE_TESTS_DIR}/tests"])
+        agent_tests = _pytest(workdir, ["tests", f"--ignore={hidden_dst.relative_to(workdir)}"])
     finally:
         hidden_dst.unlink(missing_ok=True)
-    return {"hidden": hidden, "regression": regression, "pass": hidden["ok"] and regression["ok"]}
+        shutil.rmtree(base_dir, ignore_errors=True)
+    return {"hidden": hidden, "regression": regression, "agent_tests": agent_tests,
+            "pass": hidden["ok"] and regression["ok"]}

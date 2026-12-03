@@ -14,7 +14,7 @@ from pathlib import Path
 
 from minisweagent.environments.local import LocalEnvironment
 
-from . import RUNS_DIR
+from . import RUNS_DIR, VENV_BIN
 from .agent import DEFAULT_MODEL, build_agent
 from .manager import AgentManager, ManagerJournal
 from .run_single import summarize_tokens
@@ -178,11 +178,17 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                  model_name: str = DEFAULT_MODEL, models: dict | None = None,
                  scripted: bool = False,
                  run_dir: Path | None = None, keep_workspace: bool = False,
+                 fault: str | None = None, fault_interval_s: float = 5.0,
+                 fault_time_scale: float = 1.0, scripted_pace_s: float = 0.0,
                  agent_hooks: dict | None = None,
                  **agent_kwargs) -> dict:
     """``agent_hooks``: optional ``{task_id: [factory(workdir) -> step hook]}``, for fault injection."""
     if mode not in ("isolated", "shared"):
         raise ValueError(f"unknown baseline {mode!r}")
+    if fault is not None and mode != "shared":
+        # Isolated agents never see each other's work until the end, so there is no
+        # integration point to inject into; reporting "immune" would be meaningless.
+        raise ValueError("Fault injection needs an integration point; use --mode shared")
     ts = TaskSet.load(taskset_name)
     ids = ts.topo_order()
     if len(ids) != 4:
@@ -205,7 +211,7 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
     clock = time.perf_counter()
     try:
         if scripted:
-            models = parallel_oracle_models(ts, mode, run_dir / "coordination")
+            models = parallel_oracle_models(ts, mode, run_dir / "coordination", pace_s=scripted_pace_s)
             model_name = "scripted-oracle"
         for tid in ids:
             if mode == "shared" and created:
@@ -273,9 +279,26 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 "artifacts": {"trajectory": "trajectory.json", "states": "states.jsonl"},
             }
 
+        injector = None
+        if fault is not None:
+            from arcade_faults import spec as fault_spec
+            from arcade_faults.injector import FaultInjector
+            from arcade_faults.target import LocalTarget
+
+            fault_dir = run_dir / "fault"
+            injector = FaultInjector(
+                LocalTarget(integration_dir=str(created[0]), write_mode="working_tree",
+                            scratch_dir=str(fault_dir / "scratch"), python=str(VENV_BIN / "python")),
+                fault_spec.load(fault, taskset_name), fault_dir,
+                taskset=taskset_name, interval_s=fault_interval_s, time_scale=fault_time_scale,
+            ).start()
+
         agent_clock = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            records = dict(zip(ids, pool.map(execute, ids)))
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                records = dict(zip(ids, pool.map(execute, ids)))
+        finally:
+            fault_summary = injector.stop() if injector is not None else None
         parallel_wall = round(time.perf_counter() - agent_clock, 3)
 
         # No agents are running now: index operations and hidden-test injection are safe.
@@ -349,7 +372,9 @@ def run_parallel(mode: str, *, taskset_name: str = "tinydb_diamond",
                 "decision_count": manager_snapshot["decision_count"],
                 "transfer_count": manager_snapshot["transfer_count"],
             },
-            "artifacts": {"patch": "combined.patch", "manager": "manager/snapshot.json"},
+            "fault": fault_summary,
+            "artifacts": {"patch": "combined.patch", "manager": "manager/snapshot.json",
+                          **({"fault": "fault/"} if fault is not None else {})},
         }
         manager.write_snapshot()
         (run_dir / "result.json").write_text(json.dumps(record, indent=2))
@@ -375,10 +400,12 @@ def main() -> None:
     parser.add_argument("--cost-limit", type=float, default=3.0, help="Per agent, not per baseline")
     parser.add_argument("--keep-workspace", action="store_true")
     parser.add_argument("--scripted", action="store_true", help="Zero-cost oracle fixtures; no API calls")
+    parser.add_argument("--fault", default=None,
+                        help="Fault id under tasks/<taskset>/faults, or 'none' for a probed control (shared mode)")
     args = parser.parse_args()
     r = run_parallel(args.mode, model_name=args.model, step_limit=args.step_limit,
                      cost_limit=args.cost_limit, keep_workspace=args.keep_workspace,
-                     scripted=args.scripted)
+                     scripted=args.scripted, fault=args.fault)
     print(f"[{args.mode}] pass={r['pass']} tasks={r['tasks_passed']}/4 "
           f"wall={r['parallel_agent_wall_time_s']}s cost=${r['cost_usd']}\n"
           f"-> {r['run_dir']}/result.json")
