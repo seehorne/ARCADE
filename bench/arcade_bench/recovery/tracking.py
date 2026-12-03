@@ -4,11 +4,9 @@ In ``run_parallel``, Part 1's ``AgentTracker`` is the single source of state eve
 The arcade mode keeps it that way. The tracker classifies the agent's own commands as it always does,
 and :class:`TrackerBridge` adds what only Part 3 knows. It uses nothing but the tracker's public interface.
 
-* **Waits.** A pull blocked on a producer, a hold behind an upstream fix, and a *parked* agent all become
-  ``tracker.waiting_on_agent(...)`` intervals, which the manager sees as ``waiting_agent``. A parked agent
-  has submitted, but recovery may still reopen its task.
-* **Done.** ``tracker.finish()`` is terminal, so it is called only when the controller lets the agent
-  exit, which happens when the whole run is quiescent.
+* **Waits.** Waiting for a pull or upstream repair becomes a ``waiting_agent`` interval.
+* **Done.** Submission ends the attempt, even while the thread parks. Recovery explicitly reopens
+  a completed task before its next interval.
 * **Foreign file changes.** A pull merges another agent's code into the worktree, and a rollback restores
   files. Neither is a command of the agent's own. ``WorkspaceObserver`` reports each change to the next
   command that finishes, so the bridge immediately *absorbs* these changes in an observation window of its
@@ -24,7 +22,7 @@ from __future__ import annotations
 import threading
 from collections import defaultdict
 
-WAITING = ("pulling", "held", "parked")
+WAITING = ("pulling", "held")
 
 
 class TrackerBridge:
@@ -40,14 +38,17 @@ class TrackerBridge:
         with self._lock:
             if state in WAITING:
                 self._leave(agent_id)
+                tracker.reopen(reason=str(details.get("reason", "recovery")))
                 wait = tracker.waiting_on_agent(str(details.get("waiting_on_agent", "")),
                                                 reason=str(details.get("reason", state)))
                 wait.__enter__()
                 self._waits[agent_id] = wait
             elif state == "running":
                 self._leave(agent_id)
-            elif state == "exited":
-                self._waits.pop(agent_id, None)  # finish() ends the wait itself
+                if tracker.reopen(reason=str(details.get("reason", "recovery"))):
+                    tracker.begin({"trigger": "recovery"})
+            elif state in ("parked", "exited"):
+                self._leave(agent_id)
                 tracker.finish(exit_status=str(details.get("exit_status", "")), error=details.get("error"))
 
     def _leave(self, agent_id: str) -> None:

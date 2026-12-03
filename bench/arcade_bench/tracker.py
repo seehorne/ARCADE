@@ -11,10 +11,10 @@ Start entries                          End entries
 - working_codebase: time, command      - per-file lines added/deleted
 - waiting_agent / waiting_io: time,    - time elapsed while waiting
   what it is waiting on
-- done: time, exit status              - (none: done is terminal)
+- done: time, exit status              - (explicit reopen before another attempt)
 - working_non_codebase: time, command  - time elapsed
 
-Every event also carries cumulative ``details.metrics`` (tokens, cost, steps,
+Activity start/end events carry cumulative ``details.metrics`` (tokens, cost, steps,
 commands, lines, files, code complexity, static DAG position). The manager keeps
 the latest value of each metric in its snapshot for Part 3. End events also carry
 the tokens spent inside that interval under ``details.tokens``.
@@ -416,7 +416,7 @@ class AgentTracker:
 
     def finish(self, *, exit_status: str = "", successful: bool | None = None,
                error: str | None = None) -> None:
-        """End the current state and enter terminal ``done``."""
+        """End the current state and mark this attempt done."""
         with self._lock:
             if self._finished:
                 return
@@ -425,6 +425,27 @@ class AgentTracker:
                 details["successful"] = successful
             self._transition(AgentState.DONE, self.clock(), details)
             self._finished = True
+
+    def reopen(self, *, reason: str) -> bool:
+        """Clear a completed attempt and emit a replayable reopening event."""
+        with self._lock:
+            if not self._finished:
+                return False
+            now = self.clock()
+            when = max(now, self._last_ts) if self._last_ts is not None else now
+            self._emit(EventKind.REOPEN, AgentState.DONE, when, {"reason": reason})
+            self._finished = False
+            self._state = None
+            self._state_started = None
+            self._step_started = None
+            return True
+
+    def restore_completion(self, finished_at: datetime) -> None:
+        """Seed a new tracker from a replayed done event without writing it twice."""
+        with self._lock:
+            self._finished = True
+            self._state = AgentState.DONE
+            self._state_started = self._last_ts = finished_at
 
     def metrics(self) -> dict[str, Any]:
         live = self.token_source()

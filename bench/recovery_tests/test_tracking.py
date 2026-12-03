@@ -54,10 +54,14 @@ def test_waits_and_done_reach_the_manager_as_valid_events(worktrees):
     bridge("B", "pulling", {"waiting_on_agent": "A", "reason": "pull"})
     bridge("B", "running", {})
     bridge("B", "parked", {"reason": "submitted"})
+    assert manager.snapshot()["tasks"]["B"]["status"] == "completed"
     bridge("B", "running", {})  # reopened by recovery
+    assert manager.snapshot()["tasks"]["B"]["finished_at"] is None
     bridge("B", "parked", {"reason": "submitted"})
     bridge("B", "exited", {"exit_status": "Submitted"})
     assert tracker.errors == []
     states = [(e["kind"], e["state"]) for e in tracker.events]
-    assert states.count(("start", "waiting_agent")) == 3 and states[-1] == ("start", "done")
+    assert states.count(("start", "waiting_agent")) == 1
+    assert states.count(("start", "done")) == 2 and states[-1] == ("start", "done")
+    assert states.count(("reopen", "done")) == 1
     assert manager.snapshot()["agents"]["B"]["state"] == "done"

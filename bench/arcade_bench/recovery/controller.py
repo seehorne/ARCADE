@@ -99,7 +99,6 @@ class _Slot:
     worktree: Path
     state: str = "new"
     directives: list[tuple[str, dict]] = field(default_factory=list)
-    hold: tuple[frozenset[str], int] | None = None  # (producers, log seq when the hold started)
     ckpt_count: int = 0
     steps_since_ckpt: int = 0
     ckpt_this_step: bool = False
@@ -118,7 +117,6 @@ class _Slot:
         return {
             "directives": [[k, {**p, "checkpoint": asdict(p["checkpoint"])} if "checkpoint" in p else p]
                            for k, p in self.directives],
-            "hold": [sorted(self.hold[0]), self.hold[1]] if self.hold else None,
             **{k: getattr(self, k) for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps",
                                              "discarded_tokens", "crashes", "restarts", "notices", "wait_s")},
         }
@@ -126,7 +124,6 @@ class _Slot:
     def load_state(self, s: dict) -> None:
         self.directives = [(k, {**p, "checkpoint": Checkpoint(**p["checkpoint"])} if "checkpoint" in p else p)
                            for k, p in s["directives"]]
-        self.hold = (frozenset(s["hold"][0]), int(s["hold"][1])) if s["hold"] else None
         for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps", "discarded_tokens", "crashes",
                   "restarts", "notices", "wait_s"):
             setattr(self, k, s[k])
@@ -326,17 +323,14 @@ class RecoveryController:
 
     def _wait_while_held(self, slot: _Slot) -> None:
         deadline = time.monotonic() + self.wait_timeout_s
-        while slot.hold is not None:
-            producers, since = slot.hold
-            if all(self._producer_ready(p, since) for p in producers) or time.monotonic() > deadline:
-                slot.hold = None
+        while producers := self.manager.recovery_hold(slot.agent_id):
+            if self.manager.release_recovery_hold(
+                slot.agent_id, exhausted=[p for p in producers if self._gave_up(p)],
+                interrupted="timed_out" if time.monotonic() > deadline else None,
+            ):
                 break
             self._set_state(slot, "held", {"waiting_on_agent": ",".join(sorted(producers)), "reason": "hold"})
             self._cv.wait(timeout=1.0)
-
-    def _producer_ready(self, producer: str, since: int) -> bool:
-        version = self._available(producer)
-        return (version is not None and self._publication(version).seq > since) or self._gave_up(producer)
 
     def _publication(self, version: str) -> Publish:
         return next(p for p in self.log.publishes() if p.version == version)
@@ -350,7 +344,9 @@ class RecoveryController:
     def _gave_up(self, producer: str) -> bool:
         slot = self.slots[producer]
         pending = any(v.split("@")[0] == producer for v in self._verifying)
-        return slot.state in ("parked", "exited") and not slot.directives and slot.hold is None and not pending
+        return slot.state == "exited" or (
+            slot.state == "parked" and not slot.directives and not self.manager.recovery_hold(producer) and not pending
+        )
 
     @staticmethod
     def _rollback_pending(slot: _Slot) -> bool:
@@ -377,7 +373,9 @@ class RecoveryController:
             return _obs(text)
 
     def _record_publish(self, agent_id: str, version: str, paths: list[str]) -> bool:
-        checked = self.verifier is not None and self.verifier.should_check(agent_id)
+        checked = self.verifier is not None and (
+            self.verifier.should_check(agent_id) or self.manager.needs_recovery_verification(agent_id)
+        )
         pub = self.log.record_publish(agent_id, version, paths)
         self.manager.record_publish(agent_id, version, sequence=pub.seq, paths=paths, verification_pending=checked)
         if checked:
@@ -501,7 +499,8 @@ class RecoveryController:
     def _costs(self) -> dict[str, float]:
         return {a: s.agent.cost for a, s in self.slots.items()}
 
-    def _retract_exchange(self, events: Iterable[Event], *, blocked: Iterable[str] = ()) -> None:
+    @staticmethod
+    def _retracted_shares(events: Iterable[Event], *, blocked: Iterable[str] = ()) -> tuple[set[str], list[int]]:
         retracted_versions = set(blocked)
         retracted_pulls = []
         for event in events:
@@ -509,9 +508,11 @@ class RecoveryController:
                 retracted_versions.add(event.version)
             elif isinstance(event, Pull):
                 retracted_pulls.append(event.seq)
-        self.manager.retract_exchange(
-            versions=retracted_versions, pulls=retracted_pulls, reason="recovery",
-        )
+        return retracted_versions, retracted_pulls
+
+    def _retract_exchange(self, events: Iterable[Event], *, blocked: Iterable[str] = ()) -> None:
+        versions, pulls = self._retracted_shares(events, blocked=blocked)
+        self.manager.retract_exchange(versions=versions, pulls=pulls, reason="recovery")
 
     def _execute(self, plan: RollbackPlan, crashed: str | None = None) -> None:
         pulled_bad = {a: sorted({p.version for p in self.log.pulls(a) if p.version in plan.blocked and p.seq > cp.seq})
@@ -519,9 +520,20 @@ class RecoveryController:
         at_detection = {a: {"steps": len(getattr(s.agent, "step_log", [])), "cost": round(s.agent.cost, 6),
                             "state": s.state} for a, s in self.slots.items()}
         retracted = self.log.apply_plan(plan)
-        self._retract_exchange([e for events in retracted.values() for e in events], blocked=plan.blocked)
+        versions, pulls = self._retracted_shares(
+            (event for events in retracted.values() for event in events), blocked=plan.blocked,
+        )
+        summary = plan.summary()
+        self.manager.apply_recovery(
+            sequence=self.log.now, fault={**summary["fault"], "detail": plan.fault.detail},
+            targets={a: cp.id for a, cp in plan.targets.items()}, fix_forward=plan.notify,
+            holds={a: needed for a, needed in plan.hold.items() if self.slots[a].state != "exited"},
+            versions=versions, pulls=pulls,
+        )
         for a in plan.order:
             slot = self.slots[a]
+            if slot.state == "exited":
+                continue
             if a in plan.targets:
                 if a == crashed:
                     kind = "crash"
@@ -539,9 +551,7 @@ class RecoveryController:
                     f"ARCADE recovery: your published version {plan.fault.version} failed verification "
                     f"({plan.fault.detail or 'test failure'}). It was withdrawn. Fix the problem, run the tests, "
                     "and publish again with `arcade-publish`.")}))
-            if a in plan.hold:
-                slot.hold = (frozenset(plan.hold[a]), self.log.now)
-        self.records.append({"strategy": self.strategy, "plan": plan.summary(), "pulled_bad": pulled_bad,
+        self.records.append({"strategy": self.strategy, "plan": summary, "pulled_bad": pulled_bad,
                              "at_detection": at_detection, "detected_at": time.time()})
         self._persist()
         self._cv.notify_all()
@@ -694,6 +704,7 @@ class RecoveryController:
                                 recoverable = False
                         if not recoverable:
                             # Exit, so that pulls and holds waiting on this agent stop waiting for it.
+                            self.manager.release_recovery_hold(agent_id, interrupted="agent_exited")
                             self._set_state(slot, "exited", {"error": repr(exc)})
                             self._persist()
                             self._cv.notify_all()
@@ -701,26 +712,27 @@ class RecoveryController:
                     continue
             step_now = True
             with self._cv:
-                self._set_state(slot, "parked", {"reason": "submitted"})
+                self._set_state(slot, "parked", {"exit_status": result.get("exit_status", "")})
                 self._persist()
                 self._cv.notify_all()
                 deadline = time.monotonic() + self.wait_timeout_s
-                while not slot.directives and slot.hold is None and not self.quiescent():
+                while not slot.directives and not self.manager.recovery_hold(agent_id) and not self.quiescent():
                     if time.monotonic() > deadline:
                         break
                     self._cv.wait(timeout=1.0)
-                if not slot.directives and slot.hold is None:
+                if not slot.directives and not self.manager.recovery_hold(agent_id):
                     self._set_state(slot, "exited", {"exit_status": result.get("exit_status", "")})
                     self._persist()
                     self._cv.notify_all()
                     return result
-                self._set_state(slot, "running")
+                self._set_state(slot, "running", {"reason": "scheduled recovery"})
 
     def quiescent(self) -> bool:
         """Every agent is parked or exited, nothing is pending, and no verification is outstanding."""
         with self._cv:
             return not self._verifying and all(
-                s.state in ("parked", "exited") and not s.directives and s.hold is None for s in self.slots.values())
+                s.state in ("parked", "exited") and not s.directives and not self.manager.recovery_hold(a)
+                for a, s in self.slots.items())
 
     # ---- durability and resume ---------------------------------------------------------------
     def _persist(self) -> None:
@@ -728,6 +740,7 @@ class RecoveryController:
             "strategy": self.strategy, "verification": self.verification,
             "log": self.log.to_state(), "exchange": self.exchange.to_state(),
             "manager_exchange": self.manager.exchange_state(),
+            "manager_recovery": self.manager.recovery_state(),
             "slots": {a: s.to_state() for a, s in self.slots.items()},
             "records": self.records, "verifying": sorted(self._verifying),
             "verifier": self.verifier.to_state() if self.verifier is not None else None,
@@ -756,6 +769,18 @@ class RecoveryController:
                 self.manager.restore_exchange(state["manager_exchange"])
             else:
                 self._restore_legacy_exchange((state.get("verifier") or {}).get("cache", {}))
+            if "manager_recovery" in state:
+                self.manager.restore_recovery(state["manager_recovery"])
+            else:
+                holds = {}
+                blocks: dict[str, int] = {}
+                for a, saved in state["slots"].items():
+                    if saved.get("hold"):
+                        producers, since = saved["hold"]
+                        holds[a] = dict.fromkeys(producers, since)
+                        for producer in producers:
+                            blocks[producer] = max(since, blocks.get(producer, 0))
+                self.manager.restore_recovery({"holds": holds, "sharing_blocks": blocks})
         return True
 
     def _restore_legacy_exchange(self, verifications: dict) -> None:
@@ -778,7 +803,7 @@ class RecoveryController:
 
         - ``parked``: it had submitted and nothing is pending. It keeps its conversation and parks again.
         - ``fresh``: it never reached its first checkpoint. It starts from the beginning.
-        - ``pending``: a recovery was already scheduled for it. That rollback runs at its next step.
+        - ``pending``: a recovery was already scheduled for it. The directives run at its next step.
         - ``restored``: anything else. The crash planner restores it to its latest checkpoint, through the
           normal recovery path, so a retracted publish still cascades correctly.
         Verifications that were in flight are queued again.
@@ -791,15 +816,17 @@ class RecoveryController:
                     (msgs[-1].get("extra") or {}).get("exit_status") == "Submitted"
                 if slot.ckpt_count == 0:
                     how[a] = "fresh"
-                elif submitted and not slot.directives and slot.hold is None:
+                elif submitted and not slot.directives and not self.manager.recovery_hold(a):
                     slot.resumed_parked = True
                     how[a] = "parked"
-                elif self._rollback_pending(slot):
+                elif slot.directives:
                     how[a] = "pending"
                 else:
                     slot.restarts += 1
                     self.report_crash(a, "the run's process died and was restarted")
                     how[a] = "restored"
+            if self.verifier is not None:
+                self._verifying.update(self.manager.unchecked_replacements())
             for version in sorted(self._verifying):
                 self._ensure_worker()
                 self._queue.put(version)

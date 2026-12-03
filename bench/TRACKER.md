@@ -15,8 +15,9 @@ using the event format in [MANAGER.md](MANAGER.md).
 | `working_non_codebase` | command | elapsed time |
 | `done` | exit status, error | — |
 
-Every entry has a timestamp and cumulative `metrics`. End entries also include the
-tokens spent in that state.
+Start and end entries include a timestamp and cumulative `metrics`. End entries
+also include the tokens spent in that state. If recovery reactivates a submitted
+task, a timestamped `reopen` entry records the reason before a new state starts.
 
 ## Metrics
 

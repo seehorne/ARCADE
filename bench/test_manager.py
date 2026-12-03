@@ -210,6 +210,43 @@ def test_version_readiness_tracks_verified_publications_and_retracted_reads():
     assert snap["pulls"][0]["version"] == "A@v1" and snap["pulls"][0]["retracted"]
 
 
+def test_recovery_gate_waits_for_a_new_pass_and_audits_reopen_and_release():
+    mgr = AgentManager({"A": [], "B": ["A"]}, assignments={"a": "A", "b": "B"},
+                       version_readiness=True, clock=lambda: T0)
+    for seq in (1, 2):
+        mgr.record_publish("a", f"A@v{seq}", sequence=seq)
+        mgr.record_version_result(f"A@v{seq}", outcome="passed")
+    mgr.ingest(event("a", "A", "start", "done", details={"successful": True}))
+    mgr.apply_recovery(sequence=3, fault={"kind": "semantic", "version": "A@v2"},
+                       targets={"b": "c001"}, fix_forward=["a"], holds={"b": ["a"]},
+                       versions=["A@v2"], pulls=[])
+    mgr.reopen_task("A", reason="fix forward")
+    snap = mgr.snapshot()
+    assert snap["tasks"]["A"]["finished_at"] is None and snap["tasks"]["A"]["result"] is None
+    assert snap["tasks"]["B"]["blocking_tasks"] == ["A"]
+    assert snap["agents"]["b"]["recovery_hold"] == {"a": 3}
+    assert mgr.select_version("A", optimistic=True) is None  # A@v1 passed before recovery
+    mgr.record_publish("a", "A@v3", sequence=4)
+    assert not mgr.release_recovery_hold("b")
+    assert mgr.select_version("A", optimistic=True) is None  # replacement still pending
+    mgr.record_version_result("A@v3", outcome="passed")
+    assert mgr.release_recovery_hold("b")
+    assert mgr.select_version("A") == "A@v3"
+    decisions = mgr.snapshot()["decisions"]
+    reopened = next(d for d in decisions if d["kind"] == "task_reopened")
+    assert reopened["context"]["previous_result"] == "succeeded"
+    assert decisions[-1]["kind"] == "recovery_resume" and decisions[-1]["outcome"] == "verified"
+
+    mgr.apply_recovery(sequence=5, fault={"kind": "semantic", "version": "A@v3"},
+                       targets={"b": "c001"}, fix_forward=["a"], holds={"b": ["a"]},
+                       versions=["A@v3"], pulls=[])
+    mgr.record_publish("a", "A@v4", sequence=6, verification_pending=False)
+    assert mgr.unchecked_replacements() == ["A@v4"]
+    assert mgr.release_recovery_hold("b", interrupted="timed_out")
+    assert mgr.select_version("A", optimistic=True) is None
+    assert mgr.snapshot()["decisions"][-1]["outcome"] == "timed_out"
+
+
 def test_jsonl_journal_and_snapshot_are_persisted(tmp_path):
     journal = ManagerJournal(tmp_path / "manager")
     mgr = manager(journal)

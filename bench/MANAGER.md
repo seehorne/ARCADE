@@ -43,7 +43,10 @@ Part 1 wrapper/log
 
 All timestamps must include a timezone. They are normalized to UTC. A normal
 state change is an `end` event for the old state followed by a `start` event for
-the new state. `done` is terminal for the current task and has no end event.
+the new state. A `start` of `done` ends the current attempt. To resume work,
+emit `kind: "reopen"` with `state: "done"` and a reason in `details`, then start a
+new interval. The reopen event clears the current result and completion time.
+The prior completion and cumulative activity remain in the audit history.
 
 The five accepted states are:
 
@@ -117,6 +120,7 @@ The manager records these decision types:
 | `assignment` | An initial owner is accepted |
 | `wait_classification` | A wait begins |
 | `task_finished` | An agent enters `done` |
+| `task_reopened` | Recovery reactivates a finished task |
 | `task_ready` | Every direct dependency satisfies the active readiness policy |
 | `task_blocked` | A prerequisite loses readiness through verification or withdrawal |
 | `task_result` | A test or later verification succeeds/fails |
@@ -124,7 +128,7 @@ The manager records these decision types:
 | `transfer_complete` / `transfer_cancel` | A reserved handoff terminates |
 
 Every decision includes an ID, timestamp, outcome, plain-language rationale,
-and structured context. `done` marks the end of execution, and
+and structured context. `done` marks the end of an attempt, and
 `record_task_result` attaches final grading. In the isolated and shared
 baselines, finished prerequisites satisfy the DAG until grading fails them.
 
@@ -151,6 +155,32 @@ runs can also explicitly leave selected publications unchecked so a fault can
 be detected downstream. In all Arcade runs, a task's DAG dependencies are
 ready when each direct prerequisite has at least one available, verified version.
 Withdrawing the last verified version makes the prerequisite a blocker again.
+
+## Recovery decisions and reopening
+
+Part 3 computes the affected agents, restore points, versions to withdraw, and
+upstream dependencies to wait for. Part 2 adopts the plan, blocks sharing,
+records the holds, and decides when to release them. The runner applies the
+checkpoint restores and notices at step boundaries.
+
+| Decision | What it records |
+|---|---|
+| `recovery_plan` | Fault, restore points, fix-forward agents, versions withdrawn, and reads retracted |
+| `sharing_paused` | Task whose next share must be a verified replacement published after the plan |
+| `recovery_pause` | Agent held for upstream replacements and the required publication sequences |
+| `sharing_resumed` | Exact replacement version that passed verification |
+| `recovery_resume` | Hold released after verification, upstream exhaustion, or timeout |
+| `recovery_cancelled` | Hold cleared because its agent exited |
+
+The verification requirement for a recovery replacement applies in every
+sharing mode. The runtime schedules these checks even in selective runs.
+An exhausted or timed-out wait can release a consumer to do other work.
+The producer's sharing block stays in force until a replacement passes.
+
+A submitted agent is `done` in the manager while its thread parks. If recovery
+schedules more work, the tracker emits the reopen event and the agent can
+submit again. `AgentManager.reopen_task(task_id, reason=...)` provides the same
+transition for callers that manage their own event stream.
 
 ## Task-transfer protocol
 
@@ -180,8 +210,8 @@ for task-level analysis. Version 2 adds the sharing fields below and
 
 | Field | Recovery-relevant contents |
 |---|---|
-| `agents` | Current task/state, state age, accumulated durations, file deltas, latest Part 1 metrics, wait classification |
-| `tasks` | Dependencies, blockers, owner, status, verification result, active transfer, activity totals and latest metrics across owners |
+| `agents` | Current task/state, state age, accumulated durations, file deltas, latest Part 1 metrics, wait classification and recovery hold |
+| `tasks` | Dependencies, blockers, owner, status, verification result, sharing pause, active transfer, activity totals and latest metrics across owners |
 | `readiness_policy` | `verified_versions` in Arcade mode or `task_completion` in the baselines |
 | `versions` | Records keyed by version ID, each with verification, availability, and withdrawal reason |
 | `pulls` | Ordered reads with consumer, task, exact version, and retraction status |
@@ -202,7 +232,7 @@ event receives a monotonic manager sequence number. JSONL files are append-only
 and flushed on every record. Every accepted event, assignment, result, or
 transfer update refreshes the snapshot through a temporary file and atomic
 rename. Publication, verification, and pull updates do the same. Arcade saves
-the version and pull records alongside the recovery timeline in
+the version, pull, hold, and recovery decision records alongside the timeline in
 `recovery/state.json`, using the same sequence numbers for version events and
 checkpoints. On resume it restores those records with the timeline. For older
 runs, it imports records from the recovery log and verifier cache. Imported

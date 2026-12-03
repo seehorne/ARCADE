@@ -156,7 +156,9 @@ def _restore_tracker_log(states: Path, accepted: list[dict]) -> int:
 
 def _seed_tracker(tracker: AgentTracker, states: Path) -> None:
     """Carry Part 1's cumulative counters over a process restart (its token metrics come from the agent)."""
-    events = _read_jsonl(states)
+    events = [e for e in _read_jsonl(states) if "sink_error" not in e]
+    if events and events[-1]["kind"] == "start" and events[-1]["state"] == AgentState.DONE.value:
+        tracker.restore_completion(StateEvent.from_dict(events[-1]).timestamp)
     with_metrics = [e for e in events if e.get("details", {}).get("metrics")]
     if not with_metrics:
         return

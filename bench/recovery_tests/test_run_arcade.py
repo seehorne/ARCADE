@@ -49,6 +49,12 @@ def test_t1_gate_waits_for_checked_versions_and_manager_records_exact_pulls(t1):
     assert view.versions["B@v1"]["status"] == "withdrawn"
     assert view.versions["B@v1"]["verification"]["status"] == "inconclusive"
     assert view.versions["B@v2"]["status"] == "available"
+    fix = view.versions["A@v3"]["verification"]
+    recovered_pull = next(p for p in view.pulls if p["agent_id"] == "B" and p["version"] == "A@v3")
+    assert fix["status"] == "passed" and fix["recorded_at"] <= recovered_pull["pulled_at"]
+    decisions = json.loads(Path(t1["run_dir"], "manager", "snapshot.json").read_text())["decisions"]
+    resume = next(d for d in decisions if d["kind"] == "recovery_resume" and d["context"]["agent_id"] == "B")
+    assert resume["outcome"] == "verified" and resume["context"]["versions"] == {"A": "A@v3"}
 
 
 def test_t1_d_meets_the_real_table_py_conflict(t1):

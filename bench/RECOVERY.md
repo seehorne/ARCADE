@@ -63,7 +63,9 @@ is cheaper than `arcade`; see [Results](#results).
 ```
 
 - The tracker feeds agent state events and metrics to the manager.
-- The recovery controller sends publication, verification, pull, and rollback updates to the manager. It keeps a
+- The planner computes the rollback plan. The manager records the plan and owns the sharing blocks,
+  hold decisions, and releases. The recovery controller carries out restores and sends publication,
+  verification, and pull updates to the manager. It keeps a
   corresponding record in the recovery timeline for the planner, with the same sequence numbers as the
   manager's publication and pull records. Git refs and merging stay in Part 3. See [MANAGER.md](MANAGER.md).
 
@@ -80,8 +82,8 @@ is cheaper than `arcade`; see [Results](#results).
 | Tainted | A bad version, and every version built on top of it. |
 | Rollback | Restore an agent to its checkpoint just before it first pulled a tainted version. Its work after that point is discarded. |
 | Fix forward | The author of the bad version is not rolled back. It is told that its version failed verification, and publishes a fix. |
-| Hold | A rolled-back agent waits until the producer it depends on has published a fix. |
-| Park | An agent that has submitted waits instead of exiting, because a later fault can reopen its task. |
+| Hold | A rolled-back agent waits for a verified replacement, or for the runtime to report exhaustion or timeout. |
+| Park | Submission marks the task done and keeps its thread available for recovery until the run settles. |
 | Strategy | The rule that decides who rolls back. `arcade` is ours; the others are [comparison strategies](#strategies). |
 
 ## Example: scenario T1, step by step
@@ -102,7 +104,7 @@ on real TinyDB code. The steps below come from the event log of an actual run.
    - A@v2 and B@v1 are withdrawn, and nobody can pull them any more.
    - B is rolled back to its checkpoint just before it pulled A@v2. Its 5 steps since then are discarded.
    - A gets a fix-forward notice, repairs `flatten`, and publishes **A@v3**.
-   - B is held until A@v3 exists. It then redoes its work on A@v3 and publishes **B@v2**.
+   - B is held until A@v3 passes verification. It then redoes its work on A@v3 and publishes **B@v2**.
    - C never saw A@v2 and D never saw B@v1, so neither is touched.
 7. D's waiting pull returns B@v2. D finishes, and the final integrated product passes all four hidden tests.
 
@@ -379,15 +381,15 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 | The agent's `env` | `ExchangeEnvironment` wraps `RecordingEnvironment` and handles `arcade-publish` and `arcade-pull <TASK>` in-process. Every other command passes through unchanged. Intercepted commands appear in `env.commands` with `"arcade": true`. |
 | `agent.run` | `controller.run_agent` replaces it.<br>• After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task.<br>• An exception is treated as a crash and recovered by the strategy's crash planner, at most twice per agent. |
 | Verification | `HiddenTestVerifier` grades the upstream closure of scheduled publications with `tasks.grade`. It reports each result to the controller and stops at the earliest failure. In `gate` mode, pulls wait for scheduled checks. `optimistic` mode allows early pulls. Scenarios with selective checks can also share unchecked versions. |
-| Part 1 tracker → Part 2 manager | The tracker stays the manager's only source of state events. `tracking.TrackerBridge` maps waiting pulls, holds and parked agents to `tracker.waiting_on_agent(...)`, and calls `finish()` only when the whole run is quiescent. It also absorbs files written by pulls and restores (`observer.end(observer.begin())`), so they are not credited to the agent's next command. |
+| Part 1 tracker → Part 2 manager | `tracking.TrackerBridge` reports pulls and holds as waits, submission as `done`, and a recovery restart as an explicit reopen. It absorbs files written by pulls and restores so they are counted as external changes. |
 | Manager snapshot | `ManagerView` reads schema v1 or v2. Version 2 also exposes publication verification and individual pulls. The coarse recovery comparison uses failed tasks, DAG descendants, and Part 1's cost and token metrics. |
 | Final product | The controller selects each task's latest non-withdrawn candidate. `GitExchange.integrate` merges the sink candidates first, then refreshes producers. The harness grades the resulting tree. A producer version that conflicts with the sink's version is left out and listed under `integration.skipped`. |
 
 ## Durability: resuming after the process dies
 
 Every agent step atomically saves its conversation, `steps.json` and `commands.json`. Then the controller atomically
-rewrites `recovery/state.json` with the event log, Git version refs, manager version and pull records, pending recovery
-directives, holds, and verifier results. An agent
+rewrites `recovery/state.json` with the event log, Git version refs, manager sharing records and recovery
+decisions, pending directives, and verifier results. An agent
 that is rolled back and then held saves both before it starts waiting, because the other agents keep rewriting
 `state.json` while it waits, and that file must never be ahead of the conversation.
 `--resume RUN_DIR` rebuilds the run from these files:
@@ -396,7 +398,8 @@ that is rolled back and then held saves both before it starts waiting, because t
   scheduled gets that recovery. Every other agent goes through the normal crash path, back to its latest checkpoint,
   so a withdrawn publish would still cascade correctly.
 - **Manager.** The old journal moves to `manager.pre-crash-N/` and is replayed into a fresh manager. States that
-  were open are closed as `interrupted`.
+  were open are closed as `interrupted`. Recovery decisions are then restored with their original timestamps,
+  along with active holds and sharing blocks.
 - **Trackers.** They continue the same `states.jsonl`, with their counters carried over. A tracker hands each event
   to the manager before it writes the event to its own log, so a kill between the two leaves the log one event
   short. The resume first appends whatever the manager journal has and the log lacks, including the `interrupted`
@@ -434,9 +437,8 @@ version, and each agent discarded at most one more step than without the kill.
 
 1. *Ellie:* is the `agent_hooks` argument on `run_parallel` acceptable, or would you rather expose another hook
    point?
-2. **`done` is final in both the manager and the tracker.** I worked around this without touching either file: a
-   parked agent is reported as `waiting_agent`, and as `done` only at the end. The alternative is a "reopen task"
-   operation in both.
+2. **Recovery after submission.** The manager and tracker now record completion and reopening as separate
+   events. The runtime keeps submitted agents parked while the run can still discover faults.
 3. **Part 1 tracker** (*Marilyn*).
    - **Absorbing foreign changes.** A named `WorkspaceObserver.absorb()` would replace the bridge's
      `observer.end(observer.begin())`. Without either, pulled code is credited to the consumer's next command:
@@ -470,9 +472,8 @@ version, and each agent discarded at most one more step than without the kill.
   strategies that roll agents back mid-task.
 - **Resume caveats.**
   - Part 1 line counts from the state interval that was open when the process died are lost.
-  - An agent that the manager had already marked `done` cannot be reopened after a resume.
 - **Michela's faults on ARCADE** have only been run dry, with the scripted T1 agents and the oracle verifier.
   A fault run cannot be resumed after the process dies.
 - **Paths must not contain `:`.** The harness puts the workspace on `PYTHONPATH`, and a colon splits it.
-- **Hold timeout.** A held agent is released when its producer gives up (parks without republishing), or after
-  `wait_timeout_s`.
+- **Hold timeout.** A producer that gives up or exceeds `wait_timeout_s` can release a consumer to do other
+  work. Sharing stays blocked pending a verified replacement.

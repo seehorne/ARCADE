@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Literal, Mapping
 
 
 SCHEMA_VERSION = 2
@@ -39,6 +39,7 @@ class AgentState(str, Enum):
 class EventKind(str, Enum):
     START = "start"
     END = "end"
+    REOPEN = "reopen"
 
 
 def _utc_now() -> datetime:
@@ -71,8 +72,8 @@ class StateEvent:
     """One Part 1 state-log entry.
 
     A transition consists of an ``end`` for the previous state followed by a
-    ``start`` for the new state. ``done`` is terminal for that task and has no
-    matching end event.
+    ``start`` for the new state. ``done`` has no matching end event. An explicit
+    ``reopen`` of ``done`` clears the completion before work starts again.
     """
 
     agent_id: str
@@ -222,6 +223,8 @@ class AgentManager:
         self._version_readiness = version_readiness
         self._versions: dict[str, dict[str, Any]] = {}
         self._pulls: dict[int, dict[str, Any]] = {}
+        self._recovery_holds: dict[str, dict[str, int]] = {}
+        self._sharing_blocks: dict[str, int] = {}
         self._tasks = {
             task_id: _TaskRuntime(task_id, tuple(deps))
             for task_id, deps in dependencies.items()
@@ -322,8 +325,10 @@ class AgentManager:
                 file_changes = self._file_changes(event.details)
             if event.kind is EventKind.START:
                 self._start_state(agent, event, enriched)
-            else:
+            elif event.kind is EventKind.END:
                 self._end_state(agent, event, enriched, file_changes=file_changes)
+            else:
+                self._reopen(agent, event)
             if metrics:
                 collected = {str(key): value for key, value in metrics.items()}
                 agent.metrics.update(collected)
@@ -363,11 +368,37 @@ class AgentManager:
                 else "done"
             )
             self._decision(
-                "task_finished", task.result, "agent entered terminal done state",
+                "task_finished", task.result, "agent finished the current attempt",
                 {"agent_id": event.agent_id, "task_id": event.task_id},
                 timestamp=event.timestamp,
             )
             self._announce_newly_ready(event.timestamp)
+
+    def reopen_task(self, task_id: str, *, reason: str) -> dict[str, Any]:
+        """Reopen a finished task that still belongs to its current agent."""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None or task.owner is None:
+                raise ManagerError(f"task {task_id!r} has no owner")
+            return self.ingest(StateEvent(task.owner, task_id, EventKind.REOPEN, AgentState.DONE,
+                                          self._clock(), {"reason": reason}))
+
+    def _reopen(self, agent: _AgentRuntime, event: StateEvent) -> None:
+        if event.state is not AgentState.DONE or agent.current_state is not AgentState.DONE:
+            raise ManagerError(f"task {event.task_id!r} must be done before it can be reopened")
+        task = self._tasks[event.task_id]
+        self._decision(
+            "task_reopened", "reopened", event.details.get("reason", "recovery"),
+            {"agent_id": agent.agent_id, "task_id": event.task_id,
+             "previous_result": task.result, "previous_finished_at": _iso(task.finished_at)},
+            timestamp=event.timestamp,
+        )
+        task.finished_at = None
+        task.result = None
+        agent.current_state = None
+        agent.state_started_at = None
+        agent.wait = None
+        self._reconcile_dependencies(event.timestamp)
 
     def _end_state(
         self,
@@ -378,7 +409,7 @@ class AgentManager:
         file_changes: list[dict[str, Any]] | None,
     ) -> None:
         if event.state is AgentState.DONE:
-            raise ManagerError("done is terminal and must not have an end event")
+            raise ManagerError("done has no end event and must be reopened explicitly")
         if agent.current_state is None:
             raise ManagerError(f"agent {agent.agent_id!r} ended a state when none was active")
         if agent.current_state is not event.state:
@@ -455,13 +486,14 @@ class AgentManager:
 
     def _dependency_satisfied(self, task_id: str) -> bool:
         if self._version_readiness:
-            return self._verified_version(task_id) is not None
+            return task_id not in self._sharing_blocks and self._verified_version(task_id) is not None
         task = self._tasks[task_id]
         return task.finished_at is not None and task.result != "failed"
 
-    def _verified_version(self, task_id: str) -> str | None:
+    def _verified_version(self, task_id: str, *, after: int = -1) -> str | None:
         return next((version for version, record in reversed(self._versions.items())
-                     if record["task_id"] == task_id and record["status"] == "available"), None)
+                     if record["task_id"] == task_id and record["status"] == "available"
+                     and record["sequence"] > after), None)
 
     def _unfinished_dependencies(self, task_id: str) -> list[str]:
         return [dep for dep in self._tasks[task_id].deps if not self._dependency_satisfied(dep)]
@@ -496,7 +528,7 @@ class AgentManager:
         details: Mapping[str, Any] | None = None,
         timestamp: datetime | str | int | float | None = None,
     ) -> None:
-        """Attach a later test/verification result to a terminal task."""
+        """Attach a later test result to a completed attempt."""
         with self._lock:
             if task_id not in self._tasks:
                 raise ManagerError(f"unknown task {task_id!r}")
@@ -544,6 +576,7 @@ class AgentManager:
                     record.update(status="withdrawn", withdrawal_reason="verification_failed")
                 else:
                     record["status"] = "available" if outcome == "passed" else "pending"
+            self._resume_sharing(record["task_id"], now)
             self._reconcile_dependencies(now)
             self._persist_snapshot()
 
@@ -553,6 +586,8 @@ class AgentManager:
     ) -> str | None:
         """Choose code for a pull according to the configured verification policy."""
         with self._lock:
+            if task_id in self._sharing_blocks:
+                return None
             for version, record in reversed(self._versions.items()):
                 if record["task_id"] != task_id or record["status"] == "withdrawn":
                     continue
@@ -571,6 +606,8 @@ class AgentManager:
             task_id = self._assigned_task(agent_id)
             if version not in self._versions or self._versions[version]["status"] == "withdrawn":
                 raise ManagerError(f"version {version!r} cannot be pulled")
+            if self._versions[version]["task_id"] in self._sharing_blocks:
+                raise ManagerError(f"sharing is paused for version {version!r}")
             if sequence in self._pulls:
                 raise ManagerError(f"pull sequence {sequence} is already recorded")
             self._pulls[sequence] = {
@@ -590,19 +627,129 @@ class AgentManager:
     ) -> None:
         """Apply recovery's timeline changes while retaining the published and read history."""
         with self._lock:
-            changed = False
-            for version in versions:
-                record = self._versions[version]
-                if record["status"] != "withdrawn":
-                    record.update(status="withdrawn", withdrawal_reason=reason)
-                    changed = True
-            for sequence in pulls:
-                record = self._pulls[sequence]
-                changed |= not record["retracted"]
-                record["retracted"] = True
-            if changed:
+            if self._retract(versions, pulls, reason):
                 self._reconcile_dependencies(self._clock())
                 self._persist_snapshot()
+
+    def _retract(self, versions: Iterable[str], pulls: Iterable[int], reason: str) -> bool:
+        version_records = [self._versions[v] for v in versions]
+        pull_records = [self._pulls[s] for s in pulls]
+        changed = False
+        for record in version_records:
+            if record["status"] != "withdrawn":
+                record.update(status="withdrawn", withdrawal_reason=reason)
+                changed = True
+        for record in pull_records:
+            changed |= not record["retracted"]
+            record["retracted"] = True
+        return changed
+
+    def apply_recovery(
+        self, *, sequence: int, fault: Mapping[str, Any], targets: Mapping[str, str],
+        fix_forward: Iterable[str], holds: Mapping[str, Iterable[str]],
+        versions: Iterable[str], pulls: Iterable[int],
+    ) -> None:
+        """Adopt Part 3's plan and enforce its withdrawals and holds."""
+        with self._lock:
+            versions, pulls = sorted(versions), sorted(pulls)
+            waits = {agent: {p: sequence for p in producers} for agent, producers in holds.items()}
+            repairs = {self._assigned_task(p) for wait in waits.values() for p in wait}
+            if fault.get("version") is not None:
+                repairs.add(self._versions[fault["version"]]["task_id"])
+            now = self._clock()
+            self._retract(versions, pulls, "recovery")
+            self._decision(
+                "recovery_plan", "applied", "accepted recovery plan",
+                {"sequence": sequence, "fault": dict(fault), "targets": dict(targets),
+                 "fix_forward": sorted(fix_forward), "withdrawn_versions": versions,
+                 "retracted_pulls": pulls},
+                timestamp=now,
+            )
+            for task_id in sorted(repairs):
+                self._sharing_blocks[task_id] = sequence
+                self._decision("sharing_paused", "paused", "waiting for a verified replacement",
+                               {"task_id": task_id, "sequence": sequence}, timestamp=now)
+            for agent, wait in waits.items():
+                self._recovery_holds.setdefault(agent, {}).update(wait)
+                self._decision("recovery_pause", "paused", "waiting for upstream repairs",
+                               {"agent_id": agent, "requirements": wait}, timestamp=now)
+            self._reconcile_dependencies(now)
+            self._persist_snapshot()
+
+    def _resume_sharing(self, task_id: str, timestamp: datetime) -> None:
+        since = self._sharing_blocks.get(task_id)
+        if since is None or (version := self._verified_version(task_id, after=since)) is None:
+            return
+        del self._sharing_blocks[task_id]
+        self._decision("sharing_resumed", "verified", "replacement passed verification",
+                       {"task_id": task_id, "version": version, "sequence": since}, timestamp=timestamp)
+
+    def needs_recovery_verification(self, agent_id: str) -> bool:
+        with self._lock:
+            return self._assigned_task(agent_id) in self._sharing_blocks
+
+    def unchecked_replacements(self) -> list[str]:
+        """Find replacement publications saved before recovery checks became mandatory."""
+        with self._lock:
+            latest = {}
+            for version, record in self._versions.items():
+                task_id = record["task_id"]
+                if (task_id in self._sharing_blocks and record["status"] != "withdrawn"
+                        and record["sequence"] > self._sharing_blocks[task_id]):
+                    latest[task_id] = version
+            return [v for v in latest.values() if self._versions[v]["verification"]["status"] == "unchecked"]
+
+    def recovery_hold(self, agent_id: str) -> dict[str, int]:
+        with self._lock:
+            return dict(self._recovery_holds.get(agent_id, {}))
+
+    def release_recovery_hold(
+        self, agent_id: str, *, exhausted: Iterable[str] = (),
+        interrupted: Literal["timed_out", "agent_exited"] | None = None,
+    ) -> bool:
+        """Resume the agent when upstream fixes pass or the runtime reports its wait ended."""
+        with self._lock:
+            hold = self._recovery_holds.get(agent_id)
+            if not hold:
+                return True
+            verified = {}
+            for producer, since in hold.items():
+                task = self._assigned_task(producer)
+                if task not in self._sharing_blocks and (version := self._verified_version(task, after=since)):
+                    verified[producer] = version
+            missing = hold.keys() - verified.keys()
+            if missing and interrupted is None and not missing.issubset(exhausted):
+                return False
+            del self._recovery_holds[agent_id]
+            kind = "recovery_cancelled" if interrupted == "agent_exited" else "recovery_resume"
+            outcome = "verified"
+            if kind == "recovery_cancelled" or missing:
+                outcome = interrupted or "upstream_exhausted"
+            self._decision(kind, outcome, "upstream recovery wait ended",
+                           {"agent_id": agent_id, "requirements": hold, "versions": verified,
+                            "unresolved": sorted(missing)})
+            self._persist_snapshot()
+            return True
+
+    def recovery_state(self) -> dict[str, Any]:
+        with self._lock:
+            return deepcopy({
+                "holds": self._recovery_holds, "sharing_blocks": self._sharing_blocks,
+                "decisions": [d for d in self._decisions if d["kind"].startswith(("recovery_", "sharing_"))],
+            })
+
+    def restore_recovery(self, state: Mapping[str, Any]) -> None:
+        with self._lock:
+            self._recovery_holds = deepcopy(state.get("holds", {}))
+            self._sharing_blocks = deepcopy(state.get("sharing_blocks", {}))
+            for d in state.get("decisions", []):
+                self._decision(d["kind"], d["outcome"], d["rationale"], d["context"],
+                               timestamp=_as_utc(d["timestamp"]))
+            now = self._clock()
+            for task_id in list(self._sharing_blocks):
+                self._resume_sharing(task_id, now)
+            self._reconcile_dependencies(now)
+            self._persist_snapshot()
 
     def exchange_state(self) -> dict[str, Any]:
         with self._lock:
@@ -628,7 +775,7 @@ class AgentManager:
                 self._ready_announced.remove(task_id)
                 self._decision(
                     "task_blocked", "blocked",
-                    ("a dependency no longer has a verified version" if self._version_readiness
+                    ("a prerequisite no longer satisfies verified-version readiness" if self._version_readiness
                      else "a dependency no longer has a successful result"),
                     {"task_id": task_id, "blocking_tasks": blockers},
                     timestamp=timestamp,
@@ -844,6 +991,7 @@ class AgentManager:
                     "finished_at": _iso(task.finished_at),
                     "result": task.result,
                     "active_transfer": task.active_transfer,
+                    "sharing_paused": task_id in self._sharing_blocks,
                     "state_durations_seconds": dict(sorted(task.durations.items())),
                     "file_changes": dict(sorted(task.files.items())),
                     "metrics": dict(sorted(task.metrics.items())),
@@ -864,6 +1012,7 @@ class AgentManager:
                     "file_changes": dict(sorted(agent.files.items())),
                     "metrics": dict(sorted(agent.metrics.items())),
                     "wait": agent.wait,
+                    "recovery_hold": dict(self._recovery_holds.get(agent_id, {})),
                 }
             return {
                 "schema_version": SCHEMA_VERSION,

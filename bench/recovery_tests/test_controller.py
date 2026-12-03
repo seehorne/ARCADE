@@ -11,10 +11,12 @@ from arcade_bench.manager import AgentManager
 from arcade_bench.recovery.controller import RecoveryController
 from arcade_bench.recovery.events import Fault, FaultKind
 from arcade_bench.recovery.scripted import BAD_SEP, GOOD_SEP, ScriptedToolcallModel, _replace
+from arcade_bench.recovery.tracking import TrackerBridge
 from arcade_bench.recovery.verify import HiddenTestVerifier
 from arcade_bench.run_parallel import RecordingEnvironment
 from arcade_bench.scripted import SUBMIT, _turn
 from arcade_bench.tasks import grade
+from arcade_bench.tracker import AgentTracker
 
 pytestmark = pytest.mark.testbed
 
@@ -72,7 +74,7 @@ def test_reopening_a_submitted_toolcall_conversation_closes_the_dangling_call(tm
     assert last["role"] == "tool" and last["tool_call_id"] == "call_0"
 
 
-def test_fault_reported_while_running_is_fixed_forward_and_the_bad_version_withdrawn(tmp_path, ts, worktrees):
+def test_fault_found_after_submission_reopens_the_task_and_verifies_its_fix(tmp_path, ts, worktrees, monkeypatch):
     wd = worktrees("A")
     patch = ts.tasks["A"].dir / "oracle.patch"
     model = ScriptedToolcallModel(
@@ -83,13 +85,37 @@ def test_fault_reported_while_running_is_fixed_forward_and_the_bad_version_withd
     agent = build_agent(wd, model=model, trajectory_path=tmp_path / "A.json")
     verifier = HiddenTestVerifier(ts, tmp_path / "verify", check={"A"})
     ctl = make_controller(tmp_path, ts, verifier=verifier)
+    submitted = threading.Event()
+    tracker = AgentTracker("A", "A", sink=ctl.manager.ingest)
+    bridge = TrackerBridge({"A": tracker})
+    verify = verifier.verify
+
+    def on_state(agent_id, state, details):
+        bridge(agent_id, state, details)
+        if state == "parked":
+            assert ctl.manager.snapshot()["tasks"]["A"]["status"] == "completed"
+            submitted.set()
+
+    def verify_after_submit(*args, **kwargs):
+        assert submitted.wait(30)
+        return verify(*args, **kwargs)
+
+    ctl.on_state = on_state
+    monkeypatch.setattr(verifier, "verify", verify_after_submit)
     try:
         ctl.attach("A", agent, wd)
-        ctl.run_agent("A", "implement flatten")  # verification runs in the background; A parks meanwhile
+        ctl.run_agent("A", "implement flatten")
         ctl.stop()
         assert [(h["version"], h["pass"]) for h in verifier.history] == [("A@v1", False), ("A@v2", True)]
         assert ctl.log.blocked == {"A@v1"} and ctl.latest_versions() == {"A": "A@v2"}
         assert ctl.summary()["agents"]["A"]["notices"] == ["fix_forward"]
+        assert not tracker.errors
+        decisions = ctl.manager.snapshot()["decisions"]
+        relevant = [d["kind"] for d in decisions if d["kind"] in {
+            "task_finished", "task_reopened", "sharing_paused", "sharing_resumed",
+        }]
+        assert relevant[:3] == ["task_finished", "sharing_paused", "task_reopened"]
+        assert relevant.count("task_finished") == 2 and relevant.count("sharing_resumed") == 1
         assert grade(ts, "A", wd)["pass"]
     finally:
         ctl.stop()
