@@ -35,10 +35,20 @@ def test_t1_passes_and_recovers_only_what_depended_on_the_bad_version(t1):
     assert t1["recovery"]["latest_versions"] == {"A": "A@v3", "B": "B@v2", "C": "C@v1", "D": "D@v1"}
 
 
-def test_t1_gate_mode_never_hands_out_an_unverified_or_failed_version(t1):
+def test_t1_gate_waits_for_checked_versions_and_manager_records_exact_pulls(t1):
     events = json.loads(Path(t1["run_dir"], "recovery", "events.json").read_text())["events"]
     d_pulls = [e["version"] for e in events if e["type"] == "Pull" and e["agent"] == "D"]
     assert d_pulls == ["C@v1", "B@v2"]  # D waited for B@v1's verification, which failed, then got B@v2
+    view = ManagerView.load(t1["run_dir"] + "/manager/snapshot.json")
+    assert view.schema_version == 2
+    assert [(p["agent_id"], p["version"], p["sequence"], p["retracted"]) for p in view.pulls] == [
+        (e["agent"], e["version"], e["seq"], e["retracted"]) for e in events if e["type"] == "Pull"
+    ]
+    assert view.versions["A@v1"]["verification"]["status"] == "unchecked"
+    assert view.versions["A@v2"]["verification"]["status"] == "failed"
+    assert view.versions["B@v1"]["status"] == "withdrawn"
+    assert view.versions["B@v1"]["verification"]["status"] == "inconclusive"
+    assert view.versions["B@v2"]["status"] == "available"
 
 
 def test_t1_d_meets_the_real_table_py_conflict(t1):
@@ -50,7 +60,7 @@ def test_t1_d_meets_the_real_table_py_conflict(t1):
 def test_t1_manager_snapshot_is_consistent_and_task_level_recovery_would_redo_everything(t1):
     view = ManagerView.load(t1["run_dir"] + "/manager/snapshot.json")
     assert {t.status for t in view.tasks.values()} == {"completed"} and view.failed_tasks() == []
-    coarse = view.task_level_rollback("A")  # what Part 3 could do from the snapshot alone
+    coarse = view.task_level_rollback("A")  # the task-only comparison
     assert coarse["redo"][0] == "A" and set(coarse["redo"]) == {"A", "B", "C", "D"}
 
 

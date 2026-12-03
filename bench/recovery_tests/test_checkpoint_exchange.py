@@ -17,6 +17,17 @@ def apply(ts, task, wd, name="oracle.patch"):
     subprocess.run(["git", "apply", str(ts.tasks[task].dir / name)], cwd=wd, check=True)
 
 
+def publish(ex, agent, wd):
+    version, paths = ex.snapshot(agent, wd)
+    return ex.log.record_publish(agent, version, paths)
+
+
+def pull(ex, agent, producer, version, wd):
+    changed, conflicts = ex.merge_version(agent, producer, version, wd)
+    ex.log.record_pull(agent, version, producer)
+    return changed, conflicts
+
+
 def test_snapshot_restore_roundtrip_leaves_head_and_index_alone(tmp_path, ts, worktrees, namespace):
     wd = worktrees("a")
     store = GitCheckpointStore(tmp_path / "store", namespace=f"{namespace}/ckpt")
@@ -43,16 +54,15 @@ def test_diamond_exchange_merges_shared_upstream_and_reports_the_b_c_conflict(tm
     log = EventLog()
     ex = GitExchange(log, TESTBED, ts.base_commit, tmp_path / "ex", namespace=f"{namespace}/pub")
     apply(ts, "A", wd["A"])
-    assert ex.publish("A", wd["A"]).paths == ("tinydb/utils.py",)
+    assert publish(ex, "A", wd["A"]).paths == ("tinydb/utils.py",)
     for c in "BC":
-        res = ex.pull(c, "A", wd[c])
-        assert res.pull.version == "A@v1" and res.conflicts == ()
+        assert pull(ex, c, "A", "A@v1", wd[c])[1] == ()
         apply(ts, c, wd[c])
-        ex.publish(c, wd[c])
+        publish(ex, c, wd[c])
 
-    assert ex.pull("D", "C", wd["D"]).conflicts == ()  # A's flatten arrives via C ...
-    res = ex.pull("D", "B", wd["D"])  # ... and again via B: identical, so no conflict in utils.py
-    assert res.conflicts == ("tinydb/table.py",)
+    assert pull(ex, "D", "C", "C@v1", wd["D"])[1] == ()  # A's flatten arrives via C ...
+    _, conflicts = pull(ex, "D", "B", "B@v1", wd["D"])  # ... and again via B
+    assert conflicts == ("tinydb/table.py",)
     assert "<<<<<<<" in (wd["D"] / "tinydb" / "table.py").read_text()
     assert git(wd["D"], "rev-parse", "--short=7", "HEAD") == ts.base_commit
 
@@ -68,15 +78,15 @@ def test_repull_merges_against_the_previously_pulled_version(tmp_path, ts, workt
     a, b = worktrees("A"), worktrees("B")
     ex = GitExchange(EventLog(), TESTBED, ts.base_commit, tmp_path / "ex", namespace=f"{namespace}/pub")
     apply(ts, "A", a)
-    ex.publish("A", a)
-    ex.pull("B", "A", b)
+    publish(ex, "A", a)
+    pull(ex, "B", "A", "A@v1", b)
     apply(ts, "B", b)
     utils = a / "tinydb" / "utils.py"
     utils.write_text(utils.read_text().replace(GOOD_SEP, BAD_SEP))
-    ex.publish("A", a)
+    publish(ex, "A", a)
 
-    res = ex.pull("B", "A", b)
-    assert res.pull.version == "A@v2" and res.conflicts == () and res.changed == ("tinydb/utils.py",)
+    changed, conflicts = pull(ex, "B", "A", "A@v2", b)
+    assert conflicts == () and changed == ("tinydb/utils.py",)
     assert BAD_SEP in (b / "tinydb" / "utils.py").read_text()
     assert "def select" in (b / "tinydb" / "table.py").read_text()  # B's own work survives
 
@@ -85,15 +95,15 @@ def test_integrate_refreshes_producers_whose_fix_never_reached_the_sink(tmp_path
     a, b = worktrees("A"), worktrees("B")
     ex = GitExchange(EventLog(), TESTBED, ts.base_commit, tmp_path / "ex", namespace=f"{namespace}/pub")
     apply(ts, "A", a)
-    ex.publish("A", a)
-    ex.pull("B", "A", b)
+    publish(ex, "A", a)
+    pull(ex, "B", "A", "A@v1", b)
     apply(ts, "B", b)
-    ex.publish("B", b)  # B@v1 contains A@v1
+    publish(ex, "B", b)  # B@v1 contains A@v1
     utils = a / "tinydb" / "utils.py"
     utils.write_text(utils.read_text().replace("def flatten(", "# fixed later\ndef flatten("))
-    ex.publish("A", a)  # A@v2 never pulled by B
+    publish(ex, "A", a)  # A@v2 never pulled by B
     final = worktrees("final")
-    out = ex.integrate(["A", "B"], ["B"], final)
+    out = ex.integrate(["A", "B"], ["B"], final, latest={"A": "A@v2", "B": "B@v1"})
     assert out["versions"] == ["B@v1"] and out["conflicts"] == []
     assert out["refreshed"] == [{"agent": "A", "from": "A@v1", "to": "A@v2"}]
     assert "# fixed later" in (final / "tinydb" / "utils.py").read_text()

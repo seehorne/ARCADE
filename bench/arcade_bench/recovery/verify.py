@@ -17,7 +17,7 @@ The controller runs :meth:`verify` on a background worker, outside its lock (see
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from ..tasks import TaskSet, create_worktree, grade, remove_worktree
@@ -62,12 +62,15 @@ class HiddenTestVerifier:
             self.history.append(entry)
         return entry
 
-    def verify(self, closure: list[str], commits: dict[str, str], skip: set[str] = frozenset()) -> tuple[str, str] | None:
+    def verify(self, closure: list[str], commits: dict[str, str], skip: set[str] = frozenset(), *,
+               on_result: Callable[[dict], None] | None = None) -> tuple[str, str] | None:
         """``closure`` is upstream first, ending with the new version. Returns ``(faulty, detail)`` or None."""
         for version in closure:
             if version in skip:
                 continue
             entry = self.result(version, commits[version])
+            if on_result is not None:
+                on_result(entry)
             if not entry["pass"]:
                 return version, entry["detail"]
         return None

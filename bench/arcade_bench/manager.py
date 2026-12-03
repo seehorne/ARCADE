@@ -12,6 +12,8 @@ import json
 import threading
 import uuid
 from collections import defaultdict
+from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class ManagerError(ValueError):
@@ -207,6 +209,7 @@ class AgentManager:
         assignments: Mapping[str, str] | None = None,
         journal: ManagerJournal | None = None,
         clock: Callable[[], datetime] = _utc_now,
+        version_readiness: bool = False,
     ):
         self._lock = threading.RLock()
         self._clock = clock
@@ -216,6 +219,9 @@ class AgentManager:
         self._decisions: list[dict[str, Any]] = []
         self._transfers: dict[str, _Transfer] = {}
         self._ready_announced: set[str] = set()
+        self._version_readiness = version_readiness
+        self._versions: dict[str, dict[str, Any]] = {}
+        self._pulls: dict[int, dict[str, Any]] = {}
         self._tasks = {
             task_id: _TaskRuntime(task_id, tuple(deps))
             for task_id, deps in dependencies.items()
@@ -448,8 +454,14 @@ class AgentManager:
         return wait
 
     def _dependency_satisfied(self, task_id: str) -> bool:
+        if self._version_readiness:
+            return self._verified_version(task_id) is not None
         task = self._tasks[task_id]
         return task.finished_at is not None and task.result != "failed"
+
+    def _verified_version(self, task_id: str) -> str | None:
+        return next((version for version, record in reversed(self._versions.items())
+                     if record["task_id"] == task_id and record["status"] == "available"), None)
 
     def _unfinished_dependencies(self, task_id: str) -> list[str]:
         return [dep for dep in self._tasks[task_id].deps if not self._dependency_satisfied(dep)]
@@ -460,8 +472,10 @@ class AgentManager:
                 continue
             if task.deps and not self._unfinished_dependencies(task_id):
                 self._ready_announced.add(task_id)
+                rationale = ("all direct dependencies have verified versions" if self._version_readiness
+                             else "all direct dependencies are finished")
                 self._decision(
-                    "task_ready", "ready", "all direct dependencies are finished",
+                    "task_ready", "ready", rationale,
                     {"task_id": task_id, "owner": task.owner}, timestamp=timestamp,
                 )
                 if task.owner:
@@ -498,6 +512,112 @@ class AgentManager:
             self._reconcile_dependencies(when)
             self._persist_snapshot()
 
+    def record_publish(
+        self, agent_id: str, version: str, *, sequence: int, paths: Iterable[str] = (),
+        verification_pending: bool = True,
+    ) -> None:
+        """Register an immutable publication under the agent's current task."""
+        with self._lock:
+            task_id = self._assigned_task(agent_id)
+            if version in self._versions:
+                raise ManagerError(f"version {version!r} is already published")
+            self._versions[version] = {
+                "task_id": task_id, "agent_id": agent_id, "sequence": sequence,
+                "published_at": _iso(self._clock()), "paths": list(paths),
+                "status": "pending", "withdrawal_reason": None,
+                "verification": {"status": "pending" if verification_pending else "unchecked"},
+            }
+            self._persist_snapshot()
+
+    def record_version_result(self, version: str, *, outcome: str, detail: str = "") -> None:
+        """Attach a test outcome to a publication, even while its task is running."""
+        if outcome not in ("passed", "failed", "error", "inconclusive"):
+            raise ManagerError(f"invalid version verification outcome {outcome!r}")
+        with self._lock:
+            record = self._versions[version]
+            if record["verification"]["status"] == outcome:
+                return
+            now = self._clock()
+            record["verification"] = {"status": outcome, "detail": detail, "recorded_at": _iso(now)}
+            if record["status"] != "withdrawn":
+                if outcome == "failed":
+                    record.update(status="withdrawn", withdrawal_reason="verification_failed")
+                else:
+                    record["status"] = "available" if outcome == "passed" else "pending"
+            self._reconcile_dependencies(now)
+            self._persist_snapshot()
+
+    def select_version(
+        self, task_id: str, *, optimistic: bool = False, allow_unchecked: bool = False,
+        wait_for_latest: bool = True,
+    ) -> str | None:
+        """Choose code for a pull according to the configured verification policy."""
+        with self._lock:
+            for version, record in reversed(self._versions.items()):
+                if record["task_id"] != task_id or record["status"] == "withdrawn":
+                    continue
+                verification = record["verification"]["status"]
+                if record["status"] == "available" or optimistic or (
+                    allow_unchecked and verification == "unchecked"
+                ):
+                    return version
+                if verification == "pending" and wait_for_latest:
+                    return None
+            return None
+
+    def record_pull(self, agent_id: str, version: str, *, sequence: int) -> None:
+        """Record the exact version a successful merge delivered to a consumer."""
+        with self._lock:
+            task_id = self._assigned_task(agent_id)
+            if version not in self._versions or self._versions[version]["status"] == "withdrawn":
+                raise ManagerError(f"version {version!r} cannot be pulled")
+            if sequence in self._pulls:
+                raise ManagerError(f"pull sequence {sequence} is already recorded")
+            self._pulls[sequence] = {
+                "agent_id": agent_id, "task_id": task_id, "version": version,
+                "sequence": sequence, "pulled_at": _iso(self._clock()), "retracted": False,
+            }
+            self._persist_snapshot()
+
+    def _assigned_task(self, agent_id: str) -> str:
+        agent = self._agents.get(agent_id)
+        if agent is None or agent.current_task is None:
+            raise ManagerError(f"agent {agent_id!r} has no task assignment")
+        return agent.current_task
+
+    def retract_exchange(
+        self, *, versions: Iterable[str] = (), pulls: Iterable[int] = (), reason: str,
+    ) -> None:
+        """Apply recovery's timeline changes while retaining the published and read history."""
+        with self._lock:
+            changed = False
+            for version in versions:
+                record = self._versions[version]
+                if record["status"] != "withdrawn":
+                    record.update(status="withdrawn", withdrawal_reason=reason)
+                    changed = True
+            for sequence in pulls:
+                record = self._pulls[sequence]
+                changed |= not record["retracted"]
+                record["retracted"] = True
+            if changed:
+                self._reconcile_dependencies(self._clock())
+                self._persist_snapshot()
+
+    def exchange_state(self) -> dict[str, Any]:
+        with self._lock:
+            return deepcopy({"versions": self._versions, "pulls": list(self._pulls.values())})
+
+    def restore_exchange(self, state: Mapping[str, Any]) -> None:
+        """Restore the version records saved alongside the recovery timeline."""
+        with self._lock:
+            # Snapshot JSON sorts keys, so restore by publication order.
+            self._versions = dict(sorted(deepcopy(state["versions"]).items(),
+                                         key=lambda item: item[1]["sequence"]))
+            self._pulls = {p["sequence"]: p for p in deepcopy(state["pulls"])}
+            self._reconcile_dependencies(self._clock())
+            self._persist_snapshot()
+
     def _reconcile_dependencies(self, timestamp: datetime) -> None:
         """Refresh readiness and active dependency waits after verification changes."""
         for task_id, task in self._tasks.items():
@@ -508,7 +628,8 @@ class AgentManager:
                 self._ready_announced.remove(task_id)
                 self._decision(
                     "task_blocked", "blocked",
-                    "a dependency no longer has a successful result",
+                    ("a dependency no longer has a verified version" if self._version_readiness
+                     else "a dependency no longer has a successful result"),
                     {"task_id": task_id, "blocking_tasks": blockers},
                     timestamp=timestamp,
                 )
@@ -717,6 +838,7 @@ class AgentManager:
                 tasks[task_id] = {
                     "dependencies": list(task.deps),
                     "blocking_tasks": blockers,
+                    "latest_verified_version": self._verified_version(task_id),
                     "owner": task.owner,
                     "status": status,
                     "finished_at": _iso(task.finished_at),
@@ -745,6 +867,8 @@ class AgentManager:
                 }
             return {
                 "schema_version": SCHEMA_VERSION,
+                "readiness_policy": "verified_versions" if self._version_readiness else "task_completion",
+                **self.exchange_state(),
                 "generated_at": _iso(now),
                 "agents": agents,
                 "tasks": tasks,

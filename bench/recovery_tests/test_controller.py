@@ -7,6 +7,7 @@ from minisweagent.models.test_models import DeterministicToolcallModel
 
 from arcade_bench import TESTBED
 from arcade_bench.agent import build_agent
+from arcade_bench.manager import AgentManager
 from arcade_bench.recovery.controller import RecoveryController
 from arcade_bench.recovery.events import Fault, FaultKind
 from arcade_bench.recovery.scripted import BAD_SEP, GOOD_SEP, ScriptedToolcallModel, _replace
@@ -19,7 +20,10 @@ pytestmark = pytest.mark.testbed
 
 
 def make_controller(tmp_path, ts, **kw):
-    return RecoveryController(tmp_path / "run", TESTBED, ts.base_commit, run_id=f"test-{tmp_path.name}", **kw)
+    deps = {tid: task.deps for tid, task in ts.tasks.items()}
+    manager = AgentManager(deps, assignments={tid: tid for tid in deps}, version_readiness=True)
+    return RecoveryController(tmp_path / "run", TESTBED, ts.base_commit,
+                              manager=manager, run_id=f"test-{tmp_path.name}", **kw)
 
 
 def one_shot_crash(at_step: int):

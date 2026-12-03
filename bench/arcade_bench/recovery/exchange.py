@@ -1,11 +1,11 @@
-"""Versioned code exchange between isolated agent worktrees: ``publish`` and ``pull``.
+"""Git operations for sharing exact versions between isolated worktrees.
 
 Neither baseline has this. In ``isolated`` mode no change ever crosses worktrees, and in ``shared`` mode
 every write is visible at once, without versions. ARCADE sits in between, and the record of who pulled
 which version is exactly the dependency input that the rollback planner needs.
 
-* ``publish`` snapshots the producer's worktree into an immutable commit, version ``<agent>@v<n>``.
-* ``pull`` three-way merges the producer's latest *unblocked* version into the consumer's worktree
+* ``snapshot`` captures the producer's worktree in a commit under a version ref.
+* ``merge_version`` three-way merges the version selected by the manager into a consumer's worktree
   with ``git merge-tree``, which leaves HEAD and the index alone. Conflicts stay in the files as
   ``<<<<<<<`` markers and are reported back, so the agent resolves them as real work. On TinyDB, B and C
   both add methods at the same place in ``table.py``, so D gets a real conflict.
@@ -20,19 +20,11 @@ Callers must serialize calls, because the controller holds one lock around every
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
 
 from .checkpoint import git, git_run, snapshot_commit, write_tree
 from .events import AgentId, Publish, Pull, VersionId
 from .log import EventLog
-
-
-@dataclass(frozen=True)
-class PullResult:
-    pull: Pull
-    conflicts: tuple[str, ...]  # files left with conflict markers
-    changed: tuple[str, ...]  # files the pull changed in the consumer's worktree
 
 
 class GitExchange:
@@ -47,26 +39,14 @@ class GitExchange:
         self.commits: dict[VersionId, str] = {}
         self._counter: dict[AgentId, int] = defaultdict(int)  # never decreases, so version ids stay unique
 
-    def publish(self, agent: AgentId, worktree: Path) -> Publish:
-        self._counter[agent] += 1
-        vid = f"{agent}@v{self._counter[agent]}"
-        commit = snapshot_commit(worktree, self.store_dir / f"index-pub-{agent}", f"arcade publish {vid}")
-        git(self.repo, "update-ref", f"{self.namespace}/{agent}/v{self._counter[agent]}", commit)
-        self.commits[vid] = commit
-        paths = git(self.repo, "diff", "--name-only", self.base, commit).splitlines()
-        return self.log.record_publish(agent, vid, paths)
+    def snapshot(self, agent: AgentId, worktree: Path) -> tuple[VersionId, list[str]]:
+        commit = snapshot_commit(worktree, self.store_dir / f"index-pub-{agent}", "arcade publish")
+        return self.store_commit(agent, commit)
 
-    def available(self, producer: AgentId) -> Publish | None:
-        return self.log.latest_unblocked_version(producer)
-
-    def pull(self, agent: AgentId, producer: AgentId, worktree: Path) -> PullResult | None:
-        """Merge the producer's latest unblocked version into ``worktree``; ``None`` if there is none."""
-        pub = self.available(producer)
-        if pub is None:
-            return None
-        changed, conflicts = self.merge_into(worktree, self._merge_base(agent, producer), self.commits[pub.version],
-                                             f"index-pull-{agent}")
-        return PullResult(self.log.record_pull(agent, pub.version, producer), conflicts, changed)
+    def merge_version(self, agent: AgentId, producer: AgentId, version: VersionId,
+                      worktree: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        return self.merge_into(worktree, self._merge_base(agent, producer), self.commits[version],
+                               f"index-pull-{agent}")
 
     def merge_into(self, worktree: Path, base: str, theirs: str, index: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """Three-way merge ``theirs`` into the worktree's files against ``base``. Returns (changed, conflicts).
@@ -84,14 +64,14 @@ class GitExchange:
         write_tree(worktree, tree)
         return changed, conflicts
 
-    def publish_commit(self, agent: AgentId, commit: str) -> Publish:
-        """Record ``commit`` as ``agent``'s next version (a change made outside the agent's worktree)."""
+    def store_commit(self, agent: AgentId, commit: str) -> tuple[VersionId, list[str]]:
+        """Keep a commit reachable and return its version ID and changed paths."""
         self._counter[agent] += 1
         vid = f"{agent}@v{self._counter[agent]}"
         git(self.repo, "update-ref", f"{self.namespace}/{agent}/v{self._counter[agent]}", commit)
         self.commits[vid] = commit
         paths = git(self.repo, "diff", "--name-only", self.base, commit).splitlines()
-        return self.log.record_publish(agent, vid, paths)
+        return vid, paths
 
     def _merge(self, ours: str, theirs: str, base: str) -> tuple[str, list[str]]:
         res = git_run(self.repo, "merge-tree", "--write-tree", "--name-only", "--no-messages",
@@ -111,8 +91,9 @@ class GitExchange:
         write_tree(worktree, commit)
         return tuple(conflicts)
 
-    def integrate(self, order: list[AgentId], sinks: list[AgentId], worktree: Path) -> dict:
-        """The final product: every agent's latest unblocked work, merged.
+    def integrate(self, order: list[AgentId], sinks: list[AgentId], worktree: Path, *,
+                  latest: dict[AgentId, VersionId]) -> dict:
+        """The final product: merge the supplied candidate versions.
 
         It starts from the sink tasks' latest versions. Then every upstream agent's latest version is merged
         in, relative to the version of that agent the result already contains (or the base). The effect is a
@@ -120,14 +101,14 @@ class GitExchange:
         consumers were never rolled back. That is fair to strategies that skip rollback: they fail only when a
         consumer's *own* work is wrong.
         """
-        commit, info = self.integrate_commit(order, sinks, skip="refresh")
+        commit, info = self.integrate_commit(order, sinks, latest=latest, skip="refresh")
         write_tree(worktree, commit)
         return info
 
-    def integrate_commit(self, order: list[AgentId], sinks: list[AgentId],
-                         latest: dict[AgentId, VersionId] | None = None,
+    def integrate_commit(self, order: list[AgentId], sinks: list[AgentId], *,
+                         latest: dict[AgentId, VersionId],
                          skip: str = "none") -> tuple[str, dict]:
-        """:meth:`integrate` without a worktree. ``latest`` picks each agent's version (default: latest unblocked).
+        """:meth:`integrate` without a worktree. ``latest`` picks each agent's version.
 
         ``skip`` leaves a version that does not merge cleanly out, instead of leaving conflict markers, and lists
         it under ``skipped``: ``"refresh"`` for the final pulls of producers, ``"all"`` for sink versions too.
@@ -138,8 +119,6 @@ class GitExchange:
         """
         if skip not in ("none", "refresh", "all"):
             raise ValueError(f"skip must be none, refresh or all, not {skip!r}")
-        if latest is None:
-            latest = {a: p.version for a in order if (p := self.log.latest_unblocked_version(a)) is not None}
         conflicts: list[str] = []
         skipped: list[VersionId] = []
 

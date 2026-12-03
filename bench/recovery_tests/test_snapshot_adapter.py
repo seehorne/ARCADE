@@ -44,7 +44,14 @@ def test_task_level_rollback_redoes_started_descendants_upstream_first_by_work_a
 def test_unknown_schema_is_rejected():
     snap = manager_after_a_fails().snapshot()
     with pytest.raises(ValueError, match="schema"):
-        ManagerView.from_snapshot(snap | {"schema_version": 2})
+        ManagerView.from_snapshot(snap | {"schema_version": 3})
+
+
+def test_legacy_snapshot_still_loads_without_exchange_history():
+    snap = manager_after_a_fails().snapshot()
+    del snap["versions"], snap["pulls"]
+    view = ManagerView.from_snapshot(snap | {"schema_version": 1})
+    assert view.failed_tasks() == ["A"] and view.versions == {} and view.pulls == []
 
 
 def test_part1_cost_outranks_working_time_as_work_at_stake():

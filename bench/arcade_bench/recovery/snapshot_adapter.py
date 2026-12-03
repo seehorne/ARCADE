@@ -1,10 +1,7 @@
-"""Reads the Part 2 manager snapshot (``manager/snapshot.json``, schema v1) for Part 3.
+"""Read both versions of the Part 2 manager snapshot for Part 3.
 
-The snapshot gives tasks, owners, DAG status, verification results and Part 1 metrics. It does *not*
-say who pulled which version of whose code. From the snapshot alone, Part 3 can therefore only recover
-by task: the failed task plus every downstream task that has already started. That is the coarse,
-time-cut-like baseline. ARCADE's version-level plan needs the exchange's event log (``controller.py``).
-``task_level_rollback`` exists so that both can be compared on the same run.
+Version 2 adds publication and pull history. The live planner pairs that history with the recovery
+timeline's fault and checkpoint events. ``task_level_rollback`` provides the coarse DAG comparison.
 """
 
 from __future__ import annotations
@@ -13,7 +10,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SUPPORTED_SCHEMA = 1
+SUPPORTED_SCHEMAS = (1, 2)
 
 
 @dataclass(frozen=True)
@@ -25,6 +22,7 @@ class TaskView:
     result: str | None  # succeeded | failed | done | None
     metrics: dict = field(default_factory=dict)
     state_durations: dict = field(default_factory=dict)
+    latest_verified_version: str | None = None
 
     @property
     def started(self) -> bool:
@@ -41,18 +39,24 @@ class ManagerView:
     agents: dict[str, dict]
     next_actions: dict
     schema_version: int
+    versions: dict[str, dict] = field(default_factory=dict)
+    pulls: list[dict] = field(default_factory=list)
+    readiness_policy: str = "task_completion"
 
     @classmethod
     def from_snapshot(cls, snapshot: dict) -> "ManagerView":
         version = snapshot.get("schema_version")
-        if version != SUPPORTED_SCHEMA:
-            raise ValueError(f"unsupported manager snapshot schema {version!r} (expected {SUPPORTED_SCHEMA})")
+        if version not in SUPPORTED_SCHEMAS:
+            raise ValueError(f"unsupported manager snapshot schema {version!r} (expected 1 or 2)")
         tasks = {
             tid: TaskView(tid, tuple(t.get("dependencies", ())), t.get("owner"), t.get("status", ""),
-                          t.get("result"), dict(t.get("metrics") or {}), dict(t.get("state_durations_seconds") or {}))
+                          t.get("result"), dict(t.get("metrics") or {}), dict(t.get("state_durations_seconds") or {}),
+                          t.get("latest_verified_version"))
             for tid, t in snapshot["tasks"].items()
         }
-        return cls(tasks, dict(snapshot.get("agents", {})), dict(snapshot.get("next_actions", {})), version)
+        return cls(tasks, dict(snapshot.get("agents", {})), dict(snapshot.get("next_actions", {})), version,
+                   dict(snapshot.get("versions", {})), list(snapshot.get("pulls", [])),
+                   snapshot.get("readiness_policy", "task_completion"))
 
     @classmethod
     def load(cls, path: Path) -> "ManagerView":

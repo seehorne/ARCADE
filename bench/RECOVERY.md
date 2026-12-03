@@ -33,9 +33,9 @@ Part 3 adds a third mode, `arcade`. It keeps the isolation and adds two things.
 
 1. **Versioned code exchange.** Agents still work in separate worktrees, and share code through two commands:
    - `arcade-publish` turns the agent's current work into a new version (`A@v1`, `A@v2`, ...);
-   - `arcade-pull A` merges A's latest *good* version into the caller's worktree.
+   - `arcade-pull A` merges the version of A selected by the manager into the caller's worktree.
 
-   Every publish and pull is logged, so we always know who built on what.
+   The manager records each published version, its verification, and every pull.
 2. **Dependency-aware recovery.**
    - **Bad code** (a *semantic fault*). When a published version turns out to be wrong, only the agents that built
      on it are rolled back, each to the step just before it pulled the bad version. The author fixes the bug, and
@@ -55,17 +55,17 @@ is cheaper than `arcade`; see [Results](#results).
      | before every step    | arcade-publish / arcade-pull     | state changes, metrics
      v                      v                                  v
   Part 3 controller ---> Part 3 exchange                  Part 1 tracker
-  (checkpoints,           (versions A@v1, A@v2, ...,           |
+  (checkpoints,           (Git refs and                       |
    verification,           three-way merges)                   v
    recovery plans)                                       Part 2 manager
      ^                                                         |
-     +------- snapshot.json (task DAG, failed tasks, costs) ---+
+     +------- snapshot.json (task DAG, versions, pulls) -------+
 ```
 
-- Part 3 does not replace Part 1 or Part 2. The arcade mode runs Marilyn's tracker exactly as `run_parallel` does,
-  and the tracker is still the manager's only source of state events.
-- Part 3 does not edit `tracker.py` or `manager.py`. Where they do not quite fit (for example, `done` is final in
-  both), Part 3 works around it. These cases are listed in [Questions for the team](#questions-for-the-team).
+- The tracker feeds agent state events and metrics to the manager.
+- The recovery controller sends publication, verification, pull, and rollback updates to the manager. It keeps a
+  corresponding record in the recovery timeline for the planner, with the same sequence numbers as the
+  manager's publication and pull records. Git refs and merging stay in Part 3. See [MANAGER.md](MANAGER.md).
 
 ## Terms used on this page
 
@@ -116,7 +116,7 @@ test wrong. That test now fails, although the graded product passes.
 |---|---|---|---|
 | Event log and planner | Records publishes, pulls, checkpoints and faults. Decides who rolls back and to where, who fixes forward, who waits, and in what order. | `events.py`, `log.py`, `planner.py` | `test_planner.py`, `test_planner_properties.py` (against a brute-force oracle), `test_log.py` |
 | Checkpoints | Snapshot a worktree into git without touching its HEAD or index, and restore it. Refs are scoped to the run and cleaned up afterwards. | `checkpoint.py` | `test_checkpoint_exchange.py` |
-| Code exchange | Versions, pulls as three-way merges with real conflict markers, and the final integration | `exchange.py`, `environment.py` | `test_checkpoint_exchange.py`, `test_environment.py` |
+| Code exchange | Git version refs, pulls as three-way merges with real conflict markers, and final integration | `exchange.py`, `environment.py` | `test_checkpoint_exchange.py`, `test_environment.py` |
 | Runtime controller | Runs before every agent step: takes the checkpoint, applies rollbacks and notices, holds, parks, handles crashes | `controller.py` | `test_controller.py` |
 | Verification | Grades each new version with its upstream, in the background. Pulls can wait for the verdict. | `verify.py` | `test_controller.py` |
 | `arcade` mode | Runs the four TinyDB tasks like `run_parallel`, with the same output layout and the Part 1 tracker | `run_arcade.py`, `tracking.py` | `test_run_arcade.py`, `test_tracking.py` |
@@ -378,15 +378,16 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 | `InstrumentedAgent.step_hooks` | Before every step, in the agent's thread:<br>• apply pending recovery, rollbacks before notices;<br>• wait while held behind an upstream fix;<br>• take a step-boundary checkpoint;<br>• save the conversation, then the controller state.<br>Every publish also gets a checkpoint right after it. |
 | The agent's `env` | `ExchangeEnvironment` wraps `RecordingEnvironment` and handles `arcade-publish` and `arcade-pull <TASK>` in-process. Every other command passes through unchanged. Intercepted commands appear in `env.commands` with `"arcade": true`. |
 | `agent.run` | `controller.run_agent` replaces it.<br>• After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task.<br>• An exception is treated as a crash and recovered by the strategy's crash planner, at most twice per agent. |
-| Verification | `HiddenTestVerifier` grades each new version's whole upstream closure with `tasks.grade`, which runs the hidden tests plus the original suite at the base commit. It blames the earliest failing version, and runs on a background worker outside the controller lock.<br>• `gate` (default): a pull waits until the producer's latest version is verified.<br>• `optimistic`: versions can be pulled at once, and recovery cleans up afterwards. |
+| Verification | `HiddenTestVerifier` grades the upstream closure of scheduled publications with `tasks.grade`. It reports each result to the controller and stops at the earliest failure. In `gate` mode, pulls wait for scheduled checks. `optimistic` mode allows early pulls. Scenarios with selective checks can also share unchecked versions. |
 | Part 1 tracker → Part 2 manager | The tracker stays the manager's only source of state events. `tracking.TrackerBridge` maps waiting pulls, holds and parked agents to `tracker.waiting_on_agent(...)`, and calls `finish()` only when the whole run is quiescent. It also absorbs files written by pulls and restores (`observer.end(observer.begin())`), so they are not credited to the agent's next command. |
-| Manager snapshot | `ManagerView` reads `snapshot.json` (schema v1): failed tasks, DAG descendants, a recovery order ranked by Part 1's cost and token metrics, and the task-level redo set. |
-| Final product | `GitExchange.integrate` merges the sink's latest version, then every producer's latest version as a final pull. A producer's fix therefore reaches the product even when its consumers were never rolled back. Strategies that skip rollback leave only the consumer's *own* work wrong: its snapshot tests (counted as stale tests).<br>A producer version that conflicts with the sink's version is left out and listed under `integration.skipped`. This happens only with injected churn (I1). |
+| Manager snapshot | `ManagerView` reads schema v1 or v2. Version 2 also exposes publication verification and individual pulls. The coarse recovery comparison uses failed tasks, DAG descendants, and Part 1's cost and token metrics. |
+| Final product | The controller selects each task's latest non-withdrawn candidate. `GitExchange.integrate` merges the sink candidates first, then refreshes producers. The harness grades the resulting tree. A producer version that conflicts with the sink's version is left out and listed under `integration.skipped`. |
 
 ## Durability: resuming after the process dies
 
 Every agent step atomically saves its conversation, `steps.json` and `commands.json`. Then the controller atomically
-rewrites `recovery/state.json`: the event log, versions, pending recovery directives, holds, and verifier results. An agent
+rewrites `recovery/state.json` with the event log, Git version refs, manager version and pull records, pending recovery
+directives, holds, and verifier results. An agent
 that is rolled back and then held saves both before it starts waiting, because the other agents keep rewriting
 `state.json` while it waits, and that file must never be ahead of the conversation.
 `--resume RUN_DIR` rebuilds the run from these files:
@@ -431,10 +432,8 @@ version, and each agent discarded at most one more step than without the kill.
 
 ## Questions for the team
 
-1. **Who owns publish and pull?** For now it lives in `recovery/exchange.py`.
-   - *Ellie:* should the manager record publish and pull events, or should it read Part 3's `events.json`?
-   - *Ellie:* is the `agent_hooks` argument on `run_parallel` acceptable, or would you rather expose another hook
-     point?
+1. *Ellie:* is the `agent_hooks` argument on `run_parallel` acceptable, or would you rather expose another hook
+   point?
 2. **`done` is final in both the manager and the tracker.** I worked around this without touching either file: a
    parked agent is reported as `waiting_agent`, and as `done` only at the end. The alternative is a "reopen task"
    operation in both.

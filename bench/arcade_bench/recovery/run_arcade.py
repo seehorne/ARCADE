@@ -246,7 +246,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     deps = {tid: task.deps for tid, task in ts.tasks.items()}
 
     def new_manager() -> AgentManager:
-        return AgentManager(deps, assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"))
+        return AgentManager(deps, assignments={tid: tid for tid in ids}, journal=ManagerJournal(run_dir / "manager"),
+                            version_readiness=True)
 
     manager, accepted = _replay_manager(run_dir, new_manager) if resume else (new_manager(), [])
     verify = set(cfg["verify"]) if cfg["verify"] is not None else None
@@ -262,7 +263,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     if cfg.get("kill"):
         who, step = cfg["kill"].split(":")
         crashes.append(CrashInjector(state_file=faults / "kill.json", agent=who, at_step=int(step), kind="kill"))
-    controller = RecoveryController(run_dir, TESTBED, ts.base_commit, run_id=run_id, verifier=verifier,
+    controller = RecoveryController(run_dir, TESTBED, ts.base_commit, manager=manager, run_id=run_id, verifier=verifier,
                                     strategy=strategy, verification=cfg["verification"], on_state=bridge,
                                     on_files_changed=bridge.absorb,
                                     publish_hooks=[scenario_fault.before_publish] if scenario_fault else ())
@@ -374,7 +375,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
 
         final = create_worktree(run_dir / "workspaces" / "integration", ts.base_commit)
         created.append(final)
-        integration = controller.exchange.integrate(ids, sinks(ts), final)
+        integration = controller.exchange.integrate(ids, sinks(ts), final, latest=controller.latest_versions())
         (run_dir / "combined.patch").write_text(workspace_diff(final))
         final_tests = {tid: grade(ts, tid, final) for tid in ids}
         for tid, test in final_tests.items():

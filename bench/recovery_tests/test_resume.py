@@ -43,6 +43,10 @@ def test_killed_mid_recovery_then_resumed(tmp_path):
     assert all(not a["tracking"]["sink_errors"] for a in r["agents"].values())
     snap = json.loads((run_dir / "manager" / "snapshot.json").read_text())
     assert {t["status"] for t in snap["tasks"].values()} == {"completed"}
+    assert snap["versions"]["A@v2"]["status"] == "withdrawn"
+    assert snap["versions"]["A@v2"]["verification"]["status"] == "failed"
+    assert any(p["agent_id"] == "B" and p["version"] == "A@v2" and p["retracted"]
+               for p in snap["pulls"])
     assert (run_dir / "manager.pre-crash-0" / "events.jsonl").is_file()
     assert git(TESTBED, "for-each-ref", f"refs/arcade/{r['run_id']}") == ""
     # Part 1's logs and the manager agree again: same events, and every state that was started is ended.
@@ -64,12 +68,20 @@ def test_killed_while_held_counts_discarded_steps_once(tmp_path):
     first = subprocess.run(base + ["--scripted", "T1", "--run-dir", str(run_dir), "--kill", "A:10"],
                            cwd=BENCH, capture_output=True, text=True, timeout=300)
     assert first.returncode == 137
+    # Exercise the migration path from a recovery checkpoint written before manager snapshot v2.
+    state_path = run_dir / "recovery" / "state.json"
+    state = json.loads(state_path.read_text())
+    del state["manager_exchange"]
+    state_path.write_text(json.dumps(state))
     second = subprocess.run(base + ["--resume", str(run_dir)], cwd=BENCH, capture_output=True, text=True,
                             timeout=300)
     assert second.returncode == 0, second.stderr[-2000:]
     r = json.loads((run_dir / "result.json").read_text())
     assert r["pass"] and r["resumed"]["B"] in ("restored", "pending")
     assert r["agents"]["B"]["recovery"]["discarded_steps"] == 5
+    snap = json.loads((run_dir / "manager" / "snapshot.json").read_text())
+    assert snap["versions"]["A@v2"]["verification"]["status"] == "failed"
+    assert snap["versions"]["B@v1"]["status"] == "withdrawn"
 
 
 def _event(kind, state, second, **extra):

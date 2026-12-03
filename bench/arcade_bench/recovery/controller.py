@@ -10,7 +10,8 @@ One controller serves every agent in a run. It plugs into the harness at three p
    no command is writing files. Every publish also gets a checkpoint right after it, so a crash restores
    an agent to *after* its last publish and never cascades to the consumers of that publish.
 2. The agent's environment. ``ExchangeEnvironment`` routes ``arcade-publish`` and ``arcade-pull <TASK>`` to
-   :meth:`publish` and :meth:`pull`. Their record in the :class:`EventLog` is the planner's dependency input.
+   :meth:`publish` and :meth:`pull`. The manager tracks publications and reads. Their corresponding
+   events in the :class:`EventLog` combine with checkpoints and faults for the planner.
 3. :meth:`run_agent` replaces ``agent.run``. When an agent submits, its thread *parks* instead of exiting,
    because a later fault can reopen a finished task. An exception escaping the agent is an in-process
    crash: the strategy's crash planner restores it and it continues. The run ends once every agent is
@@ -18,8 +19,8 @@ One controller serves every agent in a run. It plugs into the harness at three p
 
 Faults come from the verifier or from :meth:`report_fault`. The verifier runs on a background worker,
 *outside* the lock, so grading never stalls other agents.
-- ``verification="gate"`` (default): a pull waits until the producer's latest version is verified. No
-  consumer ever sees an unverified version.
+- ``verification="gate"`` (default): a pull waits for a scheduled check on the newest version.
+  Selective verification scenarios can share explicitly unchecked versions.
 - ``verification="optimistic"``: versions are pullable at once. A failed verification then triggers
   recovery after consumers may already have built on the version.
 
@@ -49,10 +50,11 @@ from pathlib import Path
 
 from minisweagent.exceptions import FormatError, InterruptAgentFlow
 
+from ..manager import AgentManager
 from .baselines import RECOVERY_STRATEGIES
 from .checkpoint import GitCheckpointStore, commit_with_file, delete_refs, git_run
 from .environment import ExchangeEnvironment, _obs
-from .events import Checkpoint, FaultKind, RollbackPlan
+from .events import Checkpoint, Event, FaultKind, Publish, Pull, RollbackPlan
 from .exchange import GitExchange
 from .log import EventLog
 from .planner import FIX_FORWARD, plan_semantic
@@ -131,7 +133,7 @@ class _Slot:
 
 
 class RecoveryController:
-    def __init__(self, run_dir: Path, repo: Path, base_commit: str, *, run_id: str = "run",
+    def __init__(self, run_dir: Path, repo: Path, base_commit: str, *, manager: AgentManager, run_id: str = "run",
                  verifier=None, strategy: str = "arcade", producer_policy: str = FIX_FORWARD,
                  verification: str = "gate", checkpoint_every: int = 1, wait_timeout_s: float = 900.0,
                  max_crash_restarts: int = 2, on_state: StateCallback | None = None,
@@ -144,6 +146,7 @@ class RecoveryController:
         self.dir = Path(run_dir) / "recovery"
         self.repo = Path(repo)
         self.namespace = f"refs/arcade/{run_id}"
+        self.manager = manager
         self.log = EventLog()
         self.store = GitCheckpointStore(self.dir / "checkpoints", namespace=f"{self.namespace}/ckpt")
         self.exchange = GitExchange(self.log, self.repo, base_commit, self.dir / "exchange",
@@ -290,7 +293,8 @@ class RecoveryController:
         self._close_dangling(agent, "This command completed before ARCADE restored your run to this point.")
         # n_calls and cost are not rewound: discarded steps were really spent. They count against the agent's
         # limits, and Part 1's cumulative model_calls / cost metrics never go backwards.
-        self.log.retract_after(slot.agent_id, ckpt.seq)  # also covers events from the in-flight step
+        retracted = self.log.retract_after(slot.agent_id, ckpt.seq)  # includes the in-flight step
+        self._retract_exchange(retracted)
         slot.rollbacks += 1
         slot.discarded_steps += sum(1 for m in discarded if m.get("role") == "assistant")
         slot.discarded_tokens += sum(_message_tokens(m) for m in discarded if m.get("role") == "assistant")
@@ -331,14 +335,17 @@ class RecoveryController:
             self._cv.wait(timeout=1.0)
 
     def _producer_ready(self, producer: str, since: int) -> bool:
-        pub = self._available(producer)
-        return (pub is not None and pub.seq > since) or self._gave_up(producer)
+        version = self._available(producer)
+        return (version is not None and self._publication(version).seq > since) or self._gave_up(producer)
 
-    def _available(self, producer: str):
-        pub = self.log.latest_unblocked_version(producer)
-        if pub is not None and self.verification == "gate" and pub.version in self._verifying:
-            return None
-        return pub
+    def _publication(self, version: str) -> Publish:
+        return next(p for p in self.log.publishes() if p.version == version)
+
+    def _available(self, producer: str, *, wait_for_latest: bool = True) -> str | None:
+        return self.manager.select_version(
+            producer, optimistic=self.verification == "optimistic", allow_unchecked=True,
+            wait_for_latest=wait_for_latest,
+        )
 
     def _gave_up(self, producer: str) -> bool:
         slot = self.slots[producer]
@@ -359,22 +366,25 @@ class RecoveryController:
             slot.publishes += 1
             for hook in self.publish_hooks:
                 hook(agent_id, slot.publishes, slot.worktree)
-            pub = self.exchange.publish(agent_id, slot.worktree)
+            version, paths = self.exchange.snapshot(agent_id, slot.worktree)
+            checked = self._record_publish(agent_id, version, paths)
             self._checkpoint(slot, "post-publish")
-            text = f"Published {pub.version}. Files changed from the base commit: {', '.join(pub.paths) or 'none'}."
-            if self._queue_verification(agent_id, pub.version):
+            text = f"Published {version}. Files changed from the base commit: {', '.join(paths) or 'none'}."
+            if checked:
                 text += " It is being verified."
             self._persist()
             self._cv.notify_all()
             return _obs(text)
 
-    def _queue_verification(self, agent_id: str, version: str) -> bool:
-        if self.verifier is None or not self.verifier.should_check(agent_id):
-            return False
-        self._verifying.add(version)
-        self._ensure_worker()
-        self._queue.put(version)
-        return True
+    def _record_publish(self, agent_id: str, version: str, paths: list[str]) -> bool:
+        checked = self.verifier is not None and self.verifier.should_check(agent_id)
+        pub = self.log.record_publish(agent_id, version, paths)
+        self.manager.record_publish(agent_id, version, sequence=pub.seq, paths=paths, verification_pending=checked)
+        if checked:
+            self._verifying.add(version)
+            self._ensure_worker()
+            self._queue.put(version)
+        return checked
 
     def pull(self, agent_id: str, producer: str) -> tuple[dict, list[str]]:
         with self._cv:
@@ -383,7 +393,7 @@ class RecoveryController:
                 valid = ", ".join(sorted(set(self.slots) - {agent_id}))
                 return _obs(f"Unknown task {producer!r}. You can pull: {valid}.", 2), []
             deadline = time.monotonic() + self.wait_timeout_s
-            while self._available(producer) is None:
+            while (version := self._available(producer)) is None:
                 if self._rollback_pending(slot):
                     self._set_state(slot, "running")
                     return _obs("ARCADE: a recovery is pending for you; pull cancelled. Read the next message.", 1), []
@@ -398,17 +408,19 @@ class RecoveryController:
                 return _obs("ARCADE: a recovery is pending for you; pull cancelled. Read the next message.", 1), []
             if not slot.ckpt_this_step:
                 self._checkpoint(slot, "pre-pull")
-            res = self.exchange.pull(agent_id, producer, slot.worktree)
+            changed, conflicts = self.exchange.merge_version(agent_id, producer, version, slot.worktree)
+            pull = self.log.record_pull(agent_id, version, self._publication(version).agent)
+            self.manager.record_pull(agent_id, version, sequence=pull.seq)
             if self.on_files_changed is not None:
                 self.on_files_changed(agent_id, "pull")
-            text = (f"Pulled {res.pull.version} into your workspace. "
-                    f"Files changed: {', '.join(res.changed) or 'none'}.")
-            if res.conflicts:
-                text += (f"\nMERGE CONFLICT in: {', '.join(res.conflicts)}. Resolve every <<<<<<< ======= >>>>>>> "
+            text = (f"Pulled {version} into your workspace. "
+                    f"Files changed: {', '.join(changed) or 'none'}.")
+            if conflicts:
+                text += (f"\nMERGE CONFLICT in: {', '.join(conflicts)}. Resolve every <<<<<<< ======= >>>>>>> "
                          "block (keep both sides where the changes are independent), then run the tests.")
             self._persist()
             self._cv.notify_all()
-            return _obs(text), list(res.changed)
+            return _obs(text), list(changed)
 
     # ---- verification (background worker, outside the lock) ----------------------------------
     def _ensure_worker(self) -> None:
@@ -431,14 +443,27 @@ class RecoveryController:
                 closure = self.exchange.upstream_closure(version)
                 commits = {v: self.exchange.commits[v] for v in closure}
                 skip = set(self.log.blocked)
+            results: list[dict] = []
+            error = None
             try:
-                verdict = self.verifier.verify(closure, commits, skip)
+                verdict = self.verifier.verify(closure, commits, skip, on_result=results.append)
             except Exception as exc:  # noqa: BLE001  (a grading failure must not kill the run)
                 verdict = None
-                self.verify_errors.append(f"{version}: {exc!r}")
+                error = repr(exc)
             with self._cv:
+                for result in results:
+                    self.manager.record_version_result(result["version"],
+                                                       outcome="passed" if result["pass"] else "failed",
+                                                       detail=result["detail"])
+                if error is not None:
+                    self.verify_errors.append(f"{version}: {error}")
+                    self.manager.record_version_result(version, outcome="error", detail=error)
+                elif verdict is not None and verdict[0] != version:
+                    self.manager.record_version_result(
+                        version, outcome="inconclusive", detail=f"verification stopped at {verdict[0]}")
                 self._verifying.discard(version)
-                if verdict is not None and verdict[0] not in self.log.blocked:
+                if (verdict is not None and verdict[0] not in self.log.blocked
+                        and any(p.version == verdict[0] for p in self.log.publishes())):
                     self.report_fault(verdict[0], detail=verdict[1])
                 self._persist()
                 self._cv.notify_all()
@@ -476,12 +501,25 @@ class RecoveryController:
     def _costs(self) -> dict[str, float]:
         return {a: s.agent.cost for a, s in self.slots.items()}
 
+    def _retract_exchange(self, events: Iterable[Event], *, blocked: Iterable[str] = ()) -> None:
+        retracted_versions = set(blocked)
+        retracted_pulls = []
+        for event in events:
+            if isinstance(event, Publish):
+                retracted_versions.add(event.version)
+            elif isinstance(event, Pull):
+                retracted_pulls.append(event.seq)
+        self.manager.retract_exchange(
+            versions=retracted_versions, pulls=retracted_pulls, reason="recovery",
+        )
+
     def _execute(self, plan: RollbackPlan, crashed: str | None = None) -> None:
         pulled_bad = {a: sorted({p.version for p in self.log.pulls(a) if p.version in plan.blocked and p.seq > cp.seq})
                       for a, cp in plan.targets.items()}
         at_detection = {a: {"steps": len(getattr(s.agent, "step_log", [])), "cost": round(s.agent.cost, 6),
                             "state": s.state} for a, s in self.slots.items()}
-        self.log.apply_plan(plan)
+        retracted = self.log.apply_plan(plan)
+        self._retract_exchange([e for events in retracted.values() for e in events], blocked=plan.blocked)
         for a in plan.order:
             slot = self.slots[a]
             if a in plan.targets:
@@ -510,19 +548,13 @@ class RecoveryController:
 
     # ---- outside changes (Michela's fault injection; see fault_target.py) ----------------------
     def visible_versions(self) -> dict[str, str]:
-        """Each agent's version that a pull would deliver now.
+        """Each agent's most recent shareable version for the fault probe.
 
-        A withdrawn version is never visible, and in gate mode neither is one that is still being verified (pulls
-        wait for it). The previous version stays visible meanwhile.
+        The probe can display an older version while a live pull waits for the newest candidate's check.
         """
         with self._cv:
-            visible = {}
-            for a in self.slots:
-                pubs = [p for p in self.log.publishes(a) if p.version not in self.log.blocked
-                        and not (self.verification == "gate" and p.version in self._verifying)]
-                if pubs:
-                    visible[a] = max(pubs, key=lambda p: p.seq).version
-            return visible
+            return {a: version for a in self.slots
+                    if (version := self._available(a, wait_for_latest=False)) is not None}
 
     def integration_view(self, deps: dict[str, list[str]]) -> str:
         """The visible versions of every agent, merged; a version that does not merge cleanly is left out.
@@ -555,8 +587,8 @@ class RecoveryController:
             return seen
 
         def changed(a: str) -> bool:
-            pub = self.log.latest_unblocked_version(a)
-            if pub is not None and path in pub.paths:
+            version = self.manager.select_version(a, optimistic=True)
+            if version is not None and path in self._publication(version).paths:
                 return True
             return bool(git_run(self.slots[a].worktree, "status", "--porcelain", "--", path).stdout.strip())
 
@@ -577,8 +609,8 @@ class RecoveryController:
         with self._cv:
             outcomes: dict[str, dict] = {}
             for owner in self.owners(path, deps):
-                built_on = self.log.latest_unblocked_version(owner)
-                base = self.exchange.commits[built_on.version] if built_on else self.exchange.base
+                built_on = self.manager.select_version(owner, optimistic=True)
+                base = self.exchange.commits[built_on] if built_on else self.exchange.base
                 work = Path(build_dir) / f"{owner}-{len(self.injections)}"
                 (work / path).parent.mkdir(parents=True, exist_ok=True)
                 original = git_run(self.repo, "show", f"{base}:{path}")
@@ -586,7 +618,7 @@ class RecoveryController:
                     (work / path).write_text(original.stdout)
                 res = apply(work)
                 outcomes[owner] = {"status": res.get("status", "error"), "detail": res.get("detail", ""),
-                                   "built_on": built_on.version if built_on else None}
+                                   "built_on": built_on}
                 if res.get("status") != "applied":
                     continue
                 commit = commit_with_file(self.repo, base, path, work / path,
@@ -594,9 +626,9 @@ class RecoveryController:
                                           f"arcade: outside change to {path}")
                 version = None
                 if built_on is not None:
-                    pub = self.exchange.publish_commit(owner, commit)
-                    version = outcomes[owner]["version"] = pub.version
-                    outcomes[owner]["verified"] = self._queue_verification(owner, version)
+                    version, paths = self.exchange.store_commit(owner, commit)
+                    outcomes[owner]["version"] = version
+                    outcomes[owner]["verified"] = self._record_publish(owner, version, paths)
                 payload = {"base": base, "theirs": commit, "version": version, "file": path}
                 slot = self.slots[owner]
                 if slot.state == "parked":  # not stepping: merge it now, without waking the agent
@@ -695,6 +727,7 @@ class RecoveryController:
         write_json(self.dir / "state.json", {
             "strategy": self.strategy, "verification": self.verification,
             "log": self.log.to_state(), "exchange": self.exchange.to_state(),
+            "manager_exchange": self.manager.exchange_state(),
             "slots": {a: s.to_state() for a, s in self.slots.items()},
             "records": self.records, "verifying": sorted(self._verifying),
             "verifier": self.verifier.to_state() if self.verifier is not None else None,
@@ -719,7 +752,26 @@ class RecoveryController:
             self._verifying = set(state.get("verifying", []))
             if self.verifier is not None and state.get("verifier"):
                 self.verifier.load_state(state["verifier"])
+            if "manager_exchange" in state:
+                self.manager.restore_exchange(state["manager_exchange"])
+            else:
+                self._restore_legacy_exchange((state.get("verifier") or {}).get("cache", {}))
         return True
+
+    def _restore_legacy_exchange(self, verifications: dict) -> None:
+        """Import version records from pre-v2 recovery state."""
+        for event in self.log.events:
+            if isinstance(event, Publish):
+                self.manager.record_publish(event.agent, event.version, sequence=event.seq, paths=event.paths,
+                                            verification_pending=event.version in self._verifying)
+            elif isinstance(event, Pull):
+                self.manager.record_pull(event.agent, event.version, sequence=event.seq)
+        for version, result in verifications.items():
+            if version in self.exchange.commits and version not in self._verifying:
+                self.manager.record_version_result(version, outcome="passed" if result["pass"] else "failed",
+                                                   detail=result["detail"])
+        self._retract_exchange([e for e in self.log.events if e.seq in self.log.retracted],
+                               blocked=self.log.blocked)
 
     def prepare_resume(self) -> dict[str, str]:
         """After the process died: decide, for each agent, how it continues. Returns agent -> how.
@@ -757,12 +809,10 @@ class RecoveryController:
 
     # ---- results -----------------------------------------------------------------------------
     def latest_versions(self) -> dict[str, str]:
-        out = {}
-        for a in self.slots:
-            pub = self.log.latest_unblocked_version(a)
-            if pub is not None:
-                out[a] = pub.version
-        return out
+        """Latest non-withdrawn candidates for final integration and grading."""
+        with self._cv:
+            return {a: version for a in self.slots
+                    if (version := self.manager.select_version(a, optimistic=True)) is not None}
 
     def summary(self) -> dict:
         with self._cv:

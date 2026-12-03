@@ -2,9 +2,9 @@
 
 The manager is the control-plane boundary between individual-agent tracking
 (Part 1) and crash recovery (Part 3). It collects state-change events, checks
-them against the task DAG, maintains the authoritative task owner, records each
-decision, and coordinates handoffs. It does **not** watch processes or files and
-does **not** rank recovery work.
+them against the task DAG, maintains task ownership, and records decisions,
+handoffs, and shared code versions. Part 3 handles Git operations and recovery
+policy.
 
 ## Design and implementation plan
 
@@ -117,17 +117,40 @@ The manager records these decision types:
 | `assignment` | An initial owner is accepted |
 | `wait_classification` | A wait begins |
 | `task_finished` | An agent enters `done` |
-| `task_ready` | Every direct dependency becomes finished |
-| `task_blocked` | Later verification invalidates earlier readiness |
+| `task_ready` | Every direct dependency satisfies the active readiness policy |
+| `task_blocked` | A prerequisite loses readiness through verification or withdrawal |
 | `task_result` | A test or later verification succeeds/fails |
 | `transfer_request` | A transfer is accepted or rejected |
 | `transfer_complete` / `transfer_cancel` | A reserved handoff terminates |
 
 Every decision includes an ID, timestamp, outcome, plain-language rationale,
-and structured context. `done` means execution finished; a later
-`record_task_result` call attaches verification. A failed verification makes
-that task a blocker again in the current snapshot. Earlier readiness decisions
-remain in the journal as history rather than being erased.
+and structured context. `done` marks the end of execution, and
+`record_task_result` attaches final grading. In the isolated and shared
+baselines, finished prerequisites satisfy the DAG until grading fails them.
+
+## Shared code in Arcade mode
+
+The manager records each publication with the task, publishing agent, version
+ID, changed paths, and sequence. The recovery controller asks the manager to
+select a version, merges that exact version through Git, then records the
+consumer's pull. A merge that leaves conflict markers still counts as a read.
+Recovery withdraws affected publications and marks rolled-back pulls as
+retracted. Their records remain in the snapshot.
+
+Each publication begins as `pending`. Passing tests make it `available` and
+failing tests make it `withdrawn`. Verification records distinguish
+`pending`, `unchecked`, `passed`, `failed`, `error` (the grader raised), and
+`inconclusive` (testing stopped at an upstream failure). The verifier reports
+results for the exact versions it tested, including upstream versions. Results
+can arrive while the task is still running and a late result cannot restore a
+withdrawn publication.
+
+In gate mode, pulls wait while the newest candidate has a scheduled check
+pending. Optimistic mode can share versions before their tests pass. Scripted
+runs can also explicitly leave selected publications unchecked so a fault can
+be detected downstream. In all Arcade runs, a task's DAG dependencies are
+ready when each direct prerequisite has at least one available, verified version.
+Withdrawing the last verified version makes the prerequisite a blocker again.
 
 ## Task-transfer protocol
 
@@ -151,13 +174,17 @@ actually making file contents available to the target.
 
 ## Recovery snapshot contract
 
-`snapshot.json` has `schema_version: 1` and is the stable input to Part 3. Its
-top-level fields are:
+`snapshot.json` has `schema_version: 2`. Part 3 also accepts v1 snapshots
+for task-level analysis. Version 2 adds the sharing fields below and
+`latest_verified_version` on each task.
 
 | Field | Recovery-relevant contents |
 |---|---|
 | `agents` | Current task/state, state age, accumulated durations, file deltas, latest Part 1 metrics, wait classification |
 | `tasks` | Dependencies, blockers, owner, status, verification result, active transfer, activity totals and latest metrics across owners |
+| `readiness_policy` | `verified_versions` in Arcade mode or `task_completion` in the baselines |
+| `versions` | Records keyed by version ID, each with verification, availability, and withdrawal reason |
+| `pulls` | Ordered reads with consumer, task, exact version, and retraction status |
 | `next_actions` | Ready unassigned tasks, dependency-blocked agents, available agents |
 | `decisions` | Full decision history and rationale |
 | `transfers` | Latest state and handoff for every transfer |
@@ -173,9 +200,14 @@ retry limits, checkpoint selection, or restart mechanics.
 The manager is safe for calls from concurrent runner threads. Each accepted
 event receives a monotonic manager sequence number. JSONL files are append-only
 and flushed on every record. Every accepted event, assignment, result, or
-transfer update also refreshes the snapshot through a temporary file and atomic
-rename, so an agent crash does not require a clean runner shutdown. A benchmark
-run writes:
+transfer update refreshes the snapshot through a temporary file and atomic
+rename. Publication, verification, and pull updates do the same. Arcade saves
+the version and pull records alongside the recovery timeline in
+`recovery/state.json`, using the same sequence numbers for version events and
+checkpoints. On resume it restores those records with the timeline. For older
+runs, it imports records from the recovery log and verifier cache. Imported
+records retain their original sequence numbers and receive timestamps at
+import. A benchmark run writes:
 
 ```text
 bench/runs/<run_id>/manager/

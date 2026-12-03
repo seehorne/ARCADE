@@ -26,7 +26,9 @@ def test_real_parallel_baselines(tmp_path, mode):
     assert max(starts) < min(ends), "All four agent runs must overlap"
     assert r["parallel_agent_wall_time_s"] > 0
     manager_snapshot = json.loads((run_dir / "manager" / "snapshot.json").read_text())
-    assert manager_snapshot["schema_version"] == 1
+    assert manager_snapshot["schema_version"] == 2
+    assert manager_snapshot["readiness_policy"] == "task_completion"
+    assert manager_snapshot["versions"] == {} and manager_snapshot["pulls"] == []
     assert manager_snapshot["event_count"] == 12
     assert set(manager_snapshot["agents"]) == {"A", "B", "C", "D"}
     assert all(a["state"] == "done" for a in manager_snapshot["agents"].values())

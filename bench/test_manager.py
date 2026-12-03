@@ -176,6 +176,40 @@ def test_verification_failure_becomes_recovery_input():
     assert any(decision["kind"] == "task_blocked" for decision in snapshot["decisions"])
 
 
+def test_version_readiness_tracks_verified_publications_and_retracted_reads():
+    mgr = AgentManager({"A": [], "B": ["A"]}, assignments={"a": "A", "b": "B"},
+                       version_readiness=True)
+    mgr.ingest(event("b", "B", "start", "waiting_agent"))
+    mgr.record_publish("a", "A@v1", sequence=1)
+    assert mgr.select_version("A") is None
+    assert mgr.select_version("A", optimistic=True) == "A@v1"
+    mgr.record_version_result("A@v1", outcome="passed")
+    mgr.record_pull("b", "A@v1", sequence=2)
+    snap = mgr.snapshot()
+    assert snap["tasks"]["A"]["finished_at"] is None and snap["tasks"]["A"]["result"] is None
+    assert snap["tasks"]["A"]["latest_verified_version"] == "A@v1"
+    assert snap["tasks"]["B"]["blocking_tasks"] == [] and snap["agents"]["b"]["wait"]["ready"]
+
+    mgr.record_publish("a", "A@v2", sequence=3)
+    mgr.record_version_result("A@v2", outcome="error", detail="grader unavailable")
+    assert mgr.select_version("A") == "A@v1"
+    mgr.retract_exchange(versions=["A@v1"], pulls=[2], reason="rollback")
+    mgr.record_publish("a", "A@v3", sequence=4, verification_pending=False)
+    mgr.record_publish("a", "A@v4", sequence=5)
+    mgr.retract_exchange(versions=["A@v4"], reason="rollback")
+    mgr.record_version_result("A@v4", outcome="passed")  # a late pass cannot restore it
+    assert mgr.select_version("A") is None
+    assert mgr.select_version("A", allow_unchecked=True) == "A@v3"
+    snap = mgr.snapshot()
+    assert snap["versions"]["A@v1"]["status"] == "withdrawn"
+    assert snap["versions"]["A@v1"]["verification"]["status"] == "passed"
+    assert snap["versions"]["A@v2"]["verification"]["detail"] == "grader unavailable"
+    assert snap["versions"]["A@v3"]["verification"]["status"] == "unchecked"
+    assert snap["versions"]["A@v4"]["status"] == "withdrawn"
+    assert snap["tasks"]["B"]["blocking_tasks"] == ["A"]
+    assert snap["pulls"][0]["version"] == "A@v1" and snap["pulls"][0]["retracted"]
+
+
 def test_jsonl_journal_and_snapshot_are_persisted(tmp_path):
     journal = ManagerJournal(tmp_path / "manager")
     mgr = manager(journal)
@@ -192,7 +226,7 @@ def test_jsonl_journal_and_snapshot_are_persisted(tmp_path):
 
     assert path == tmp_path / "manager" / "snapshot.json"
     snapshot = json.loads(path.read_text())
-    assert snapshot["schema_version"] == 1
+    assert snapshot["schema_version"] == 2
     assert snapshot["event_count"] == 3
     event_lines = (tmp_path / "manager" / "events.jsonl").read_text().splitlines()
     decision_lines = (tmp_path / "manager" / "decisions.jsonl").read_text().splitlines()
