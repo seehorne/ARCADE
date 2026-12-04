@@ -118,18 +118,42 @@ def _replay_manager(run_dir: Path, manager_factory) -> tuple[AgentManager, list[
         old.rename(moved)
     manager = manager_factory()
     accepted: list[dict] = []
+    # A handoff gave a task to a new agent (Part 2's two-phase transfer). Replay each completed transfer just
+    # before the new agent's first event: by then the old agent's release (the end of its last state) is in.
+    # The controller saves its state right after the manager completes a transfer. If the process died between
+    # the two, state.json does not name the new agent: that transfer is left out, so the old agent continues
+    # and can hand the task off again.
+    records: dict[str, dict] = {}
+    for t in _read_jsonl(moved / "transfers.jsonl"):
+        records[t["transfer_id"]] = t  # the latest status of each transfer
+    state = run_dir / "recovery" / "state.json"
+    saved = json.loads(state.read_text())["slots"] if state.is_file() else {}
+    taken = {h["to"] for s in saved.values() for h in s.get("handoffs", [])}
+    handoffs = {t["target_agent"]: t for t in records.values()
+                if t["status"] == "completed" and t["target_agent"] in taken}
     for raw in _read_jsonl(moved / "events.jsonl"):
+        if raw["agent_id"] in handoffs:
+            _replay_transfer(manager, handoffs.pop(raw["agent_id"]))
         manager.ingest(raw)
         accepted.append(StateEvent.from_dict(raw).to_dict())
+    for t in handoffs.values():  # completed, but the new agent had not started yet
+        _replay_transfer(manager, t)
     for agent_id, info in manager.snapshot()["agents"].items():
         state = info.get("state")
         if state and state != AgentState.DONE.value:
-            closure = StateEvent(agent_id=agent_id, task_id=agent_id, kind=EventKind.END,
+            closure = StateEvent(agent_id=agent_id, task_id=info.get("task_id") or agent_id, kind=EventKind.END,
                                  state=AgentState(state), timestamp=time.time(),
                                  details={"interrupted": "process restart"})
             manager.ingest(closure)
             accepted.append(closure.to_dict())
     return manager, accepted
+
+
+def _replay_transfer(manager: AgentManager, t: dict) -> None:
+    manager.register_agent(t["target_agent"])
+    approved = manager.request_transfer(t["task_id"], source_agent=t["source_agent"], target_agent=t["target_agent"],
+                                        reason=t["reason"], timestamp=t["requested_at"])
+    manager.complete_transfer(approved["transfer_id"], handoff=t["handoff"], timestamp=t["completed_at"])
 
 
 def _restore_tracker_log(states: Path, accepted: list[dict]) -> int:
@@ -209,7 +233,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                resume: bool = False, fault: str | None = None, fault_interval_s: float = 5.0,
                fault_time_scale: float = 1.0, scripted_pace_s: float | dict[str, float] = 0.0,
                checkpoint_policy: str = "every_step", checkpoint_budget: float = 0.05,
-               scripted_tokens: dict[str, int] | None = None, crash: str | None = None, **agent_kwargs) -> dict:
+               scripted_tokens: dict[str, int] | None = None, crash: str | None = None, handoff: bool = True,
+               **agent_kwargs) -> dict:
     """``fault``: run one of Michela's ``arcade_faults`` (an id, or ``none`` for a probed control) through
     :class:`~arcade_bench.recovery.fault_target.ArcadeTarget`. The scenario's own fault is then off and every
     publish is verified, unless ``verify`` says otherwise.
@@ -217,7 +242,9 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     ``checkpoint_policy`` / ``checkpoint_budget``: how step checkpoints are scheduled (``ckpt_schedule.py``).
     ``scripted_tokens``: tokens each scripted agent reports per step (agent -> tokens), so that the scheduler has
     unequal work to rank; scripted agents spend nothing real. ``scripted_pace_s`` may also be per agent.
-    ``crash``: ``AGENT:STEP``, an in-process crash of that agent at that step, recovered by the strategy."""
+    ``crash``: ``AGENT:STEP``, an in-process crash of that agent at that step, recovered by the strategy.
+    ``handoff``: when an agent's crash restarts are used up, hand its task and checkpoint to a new agent
+    (``RecoveryController.report_crash``). Without it, that agent exits and its task is abandoned."""
     if resume:
         if run_dir is None:
             raise ValueError("resume needs the run directory")
@@ -240,7 +267,7 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                "inject": inject, "kill": kill, "fault": fault, "fault_interval_s": fault_interval_s,
                "fault_time_scale": fault_time_scale, "scripted_pace_s": scripted_pace_s,
                "checkpoint_policy": checkpoint_policy, "checkpoint_budget": checkpoint_budget,
-               "scripted_tokens": scripted_tokens, "crash": crash,
+               "scripted_tokens": scripted_tokens, "crash": crash, "handoff": handoff,
                "model_name": model_name if scripted is None else f"scripted-{scripted}",
                "agent_kwargs": agent_kwargs, "started_at": datetime.now(timezone.utc).isoformat()}
         (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=2))
@@ -255,6 +282,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
         for tid, m in models.items():
             m.pace_s = float(pace.get(tid, 0.0)) if isinstance(pace, dict) else pace
             m.tokens_per_step = int((cfg.get("scripted_tokens") or {}).get(tid, 0))
+        if scenario.outage and cfg["inject"]:
+            models[scenario.outage["agent"]].fail_from = int(scenario.outage["from_step"])
     model_name = cfg["model_name"]
 
     deps = {tid: task.deps for tid, task in ts.tasks.items()}
@@ -280,6 +309,53 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     if cfg.get("kill"):
         who, step = cfg["kill"].split(":")
         crashes.append(CrashInjector(state_file=faults / "kill.json", agent=who, at_step=int(step), kind="kill"))
+    agent_trackers: dict[str, AgentTracker] = {}  # by agent; ``trackers`` follows each task's current agent
+
+    def make_agent(tid: str, agent_id: str, model, observer) -> tuple[object, AgentTracker]:
+        """An agent for task ``tid`` and its Part 1 tracker. ``agent_id`` is the task id, except for an agent that
+        takes the task over in a handoff; its log is then ``states.<agent_id>.jsonl``."""
+        artifact_dir = run_dir / "agents" / tid
+        agent = build_agent(workdirs[tid], model_name=model_name, model=model,
+                            trajectory_path=artifact_dir / "trajectory.json", **agent_kwargs)
+        log = artifact_dir / ("states.jsonl" if agent_id == tid else f"states.{agent_id}.jsonl")
+        tracker = AgentTracker(agent_id, tid, sink=manager.ingest, log_path=log, observer=observer,
+                               token_source=agent_token_source(agent), static_metrics=dag_metrics(deps, tid))
+        agent.env = RecordingEnvironment(agent=agent, tracker=tracker, **agent.env.config.model_dump())
+        agent_trackers[agent_id] = tracker
+        return agent, tracker
+
+    def replacement_model(task: str):
+        """The model of an agent that took ``task`` over: the task's script (it continues the handed-over
+        conversation), without the outage of the agent it replaced unless that outage is sticky. None: the run's
+        model."""
+        if scenario is None:
+            return None
+        model = scenario.models(ts, run_dir / "coordination")[task]
+        model.pace_s, model.tokens_per_step = models[task].pace_s, models[task].tokens_per_step
+        if scenario.outage and scenario.outage.get("sticky") and scenario.outage["agent"] == task and cfg["inject"]:
+            model.fail_from = int(scenario.outage["from_step"])
+        return model
+
+    class _Workers:
+        """Agents that take over a task in a handoff (``RecoveryController.report_crash``)."""
+
+        def hire(self, task: str, worker: str, wire) -> object:
+            agent, tracker = make_agent(task, worker, replacement_model(task), WorkspaceObserver(workdirs[task]))
+            agent.extra_template_vars |= {"task": arcade_prompt(ts, task, workdirs[task])}
+            wire(agent)
+            for crash in crashes:
+                if crash.agent == task:
+                    agent.step_hooks.insert(0, crash.hook)
+            agent.step_hooks.append(tracker.on_step)
+            return agent
+
+        def release(self, task: str, worker: str, reason: str) -> None:
+            agent_trackers[worker].release(reason=reason)
+
+        def begin(self, task: str, worker: str) -> None:
+            trackers[task] = agent_trackers[worker]  # the bridge and the token count follow the task's agent
+            trackers[task].begin({"mode": "arcade", "strategy": strategy, "trigger": "handoff"})
+
     controller = RecoveryController(run_dir, TESTBED, ts.base_commit, manager=manager, run_id=run_id, verifier=verifier,
                                     strategy=strategy, verification=cfg["verification"], on_state=bridge,
                                     on_files_changed=bridge.absorb,
@@ -287,7 +363,8 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                                     checkpoint_policy=cfg.get("checkpoint_policy", "every_step"),
                                     checkpoint_budget=cfg.get("checkpoint_budget", 0.05),
                                     # Part 1's live token count, the same figure the manager receives
-                                    work_source=lambda a: trackers[a].token_source()["tokens"]["total_tokens"])
+                                    work_source=lambda a: trackers[a].token_source()["tokens"]["total_tokens"],
+                                    workers=_Workers() if cfg.get("handoff", True) else None)
     if resume:
         workdirs = {tid: run_dir / "workspaces" / tid for tid in ids}
     else:
@@ -297,21 +374,26 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
     clock = time.perf_counter()
     try:
         agents, loaded = {}, {}
+        state_file = run_dir / "recovery" / "state.json"
+        saved = json.loads(state_file.read_text())["slots"] if resume and state_file.is_file() else {}
         for tid in ids:
             artifact_dir = run_dir / "agents" / tid
             artifact_dir.mkdir(parents=True, exist_ok=resume)
-            agent = build_agent(workdirs[tid], model_name=model_name,
-                                model=models[tid] if models is not None else None,
-                                trajectory_path=artifact_dir / "trajectory.json", **agent_kwargs)
             observer = (_observer_with_base_baseline(workdirs[tid], ts.base_commit, run_dir / "recovery")
                         if resume else WorkspaceObserver(workdirs[tid]))
-            trackers[tid] = AgentTracker(
-                tid, tid, sink=manager.ingest, log_path=artifact_dir / "states.jsonl", observer=observer,
-                token_source=agent_token_source(agent), static_metrics=dag_metrics(deps, tid))
-            agent.env = RecordingEnvironment(agent=agent, tracker=trackers[tid], **agent.env.config.model_dump())
+            worker = (saved.get(tid) or {}).get("worker") or tid  # after a handoff: the agent that took over
+            model = models[tid] if models is not None else None
+            agent, trackers[tid] = make_agent(tid, worker, model if worker == tid else replacement_model(tid),
+                                              observer)
             if resume:
-                _restore_tracker_log(artifact_dir / "states.jsonl", [e for e in accepted if e["agent_id"] == tid])
-                _seed_tracker(trackers[tid], artifact_dir / "states.jsonl")
+                # Agents that handed this task over keep their logs; the manager may be one event ahead of them too.
+                for gone in [tid] + [h["to"] for h in (saved.get(tid) or {}).get("handoffs", [])]:
+                    if gone != worker:
+                        _restore_tracker_log(artifact_dir / ("states.jsonl" if gone == tid else f"states.{gone}.jsonl"),
+                                             [e for e in accepted if e["agent_id"] == gone])
+                log = trackers[tid].log_path
+                _restore_tracker_log(log, [e for e in accepted if e["agent_id"] == worker])
+                _seed_tracker(trackers[tid], log)
                 loaded[tid] = _load_agent(agent, artifact_dir)
                 agent.extra_template_vars |= {"task": arcade_prompt(ts, tid, workdirs[tid])}
             controller.attach(tid, agent, workdirs[tid])
@@ -340,15 +422,15 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
         barrier = threading.Barrier(len(ids))
 
         def execute(tid: str) -> dict:
-            agent, tracker = agents[tid], trackers[tid]
             barrier.wait(timeout=30)
             start, timer, error = time.time(), time.perf_counter(), None
-            tracker.begin({"mode": "arcade", "strategy": strategy, "resumed": how[tid] if resume else False})
+            trackers[tid].begin({"mode": "arcade", "strategy": strategy, "resumed": how[tid] if resume else False})
             try:
                 result = controller.run_agent(tid, arcade_prompt(ts, tid, workdirs[tid]),
                                               resume=resume and how[tid] != "fresh")
             except Exception as exc:  # noqa: BLE001
                 result, error = {"exit_status": type(exc).__name__}, repr(exc)
+            agent, tracker = controller.slots[tid].agent, trackers[tid]  # after a handoff: the agent that took over
             tracker.finish(exit_status=result.get("exit_status", ""), error=error)  # no-op if already done
             commands = agent.env.commands
             metrics = command_metrics(commands, agent.step_log)
@@ -364,7 +446,9 @@ def run_arcade(*, taskset_name: str = "tinydb_diamond", model_name: str = DEFAUL
                 "n_steps": len(agent.step_log), "tokens": summarize_tokens(agent.step_log),
                 "cost_usd": round(agent.cost, 6), "steps": agent.step_log,
                 "commands": commands, "metrics": metrics, "recovery": stats, "tracking": tracker.summary(),
-                "artifacts": {"trajectory": "trajectory.json", "patch": "agent.patch", "states": "states.jsonl"},
+                "agent_ids": [tid] + [h["to"] for h in stats["handoffs"]],
+                "artifacts": {"trajectory": "trajectory.json", "patch": "agent.patch", "states": "states.jsonl",
+                              "states_after_handoff": [f"states.{h['to']}.jsonl" for h in stats["handoffs"]]},
             }
 
         agent_clock = time.perf_counter()
@@ -467,6 +551,8 @@ def main() -> None:
     parser.add_argument("--verify", default=None,
                         help="Comma-separated agents whose publishes are verified (default: all, or the scenario's)")
     parser.add_argument("--no-inject", action="store_true", help="Run the scenario without its fault (reference)")
+    parser.add_argument("--no-handoff", action="store_true",
+                        help="An agent whose crash restarts are used up exits; its task is not handed off")
     parser.add_argument("--crash", default=None, metavar="AGENT:STEP",
                         help="Crash that agent in-process at that step (recovered by the strategy)")
     parser.add_argument("--kill", default=None, metavar="AGENT:STEP",
@@ -491,7 +577,8 @@ def main() -> None:
                        keep_workspace=args.keep_workspace, scripted=args.scripted, strategy=args.strategy,
                        verification=args.verification,
                        verify=set(args.verify.split(",")) if args.verify else None,
-                       inject=not args.no_inject, kill=args.kill, crash=args.crash, run_dir=args.run_dir,
+                       inject=not args.no_inject, kill=args.kill, crash=args.crash, handoff=not args.no_handoff,
+                       run_dir=args.run_dir,
                        fault=args.fault,
                        fault_interval_s=args.fault_interval, fault_time_scale=args.fault_time_scale,
                        scripted_pace_s=args.pace, checkpoint_policy=args.checkpoint_policy,

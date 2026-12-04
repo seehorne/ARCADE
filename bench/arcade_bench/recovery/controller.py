@@ -35,6 +35,13 @@ trajectory, ``steps.json`` and ``commands.json``. After the whole process dies, 
 
 Two callbacks connect the run to Part 1 (``tracking.py``): ``on_state(agent, state, details)`` and
 ``on_files_changed(agent, reason)``, for files a pull or a restore writes outside the agent's own commands.
+
+Slots and agents. A slot is one task's runtime: its worktree, checkpoints, conversation and exchange identity.
+Slot ids are task ids, and every event in the :class:`EventLog` is keyed by slot. Part 2's manager keys agents
+and tasks separately, so each slot also records the manager agent working on it (``_Slot.worker``). It is the
+slot id until a *handoff*: an agent that cannot continue (its crash restarts are used up) hands its task, with
+the checkpoint the crash planner chose, to a new agent through the manager's two-phase transfer
+(:meth:`report_crash`, ``workers``). Calls to the manager translate slot ids with :meth:`_who`.
 """
 
 from __future__ import annotations
@@ -48,12 +55,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import Protocol
 
 from minisweagent.exceptions import FormatError, InterruptAgentFlow
 
 from ..manager import AgentManager
 from .baselines import RECOVERY_STRATEGIES
-from .checkpoint import GitCheckpointStore, commit_with_file, delete_refs, git_run
+from .checkpoint import GitCheckpointStore, commit_with_file, delete_refs, git, git_run
 from .ckpt_schedule import BUDGETED, CheckpointScheduler, Weights
 from .environment import ExchangeEnvironment, _obs
 from .events import Checkpoint, Event, FaultKind, Publish, Pull, RollbackPlan
@@ -69,6 +77,20 @@ FilesChangedCallback = Callable[[str, str], None]
 PublishHook = Callable[[str, int, Path], object]
 
 WAITING_STATES = ("pulling", "held", "parked")
+
+
+class WorkerPool(Protocol):
+    """Builds the agents that take over tasks in a handoff (``run_arcade`` supplies one)."""
+
+    def hire(self, task: str, worker: str, wire: Callable[[object], None]) -> object:
+        """A new agent ``worker`` for ``task``, with its own Part 1 tracker, which stays silent until
+        :meth:`begin`. Call ``wire(agent)`` where the controller's hooks belong, after the environment is set up."""
+
+    def release(self, task: str, worker: str, reason: str) -> None:
+        """Part 1: end ``worker``'s open state without finishing the task (it hands the task over)."""
+
+    def begin(self, task: str, worker: str) -> None:
+        """Part 1: ``worker`` starts working on ``task``, and from now on reports the task's states."""
 
 
 def _step_tokens(agent) -> int:
@@ -124,6 +146,9 @@ class _Slot:
     notices: list[str] = field(default_factory=list)
     wait_s: dict[str, float] = field(default_factory=dict)
     resumed_parked: bool = False
+    worker: str = ""  # the manager's agent working on this slot's task: the slot id, until a handoff
+    handoffs: list[dict] = field(default_factory=list)
+    crash_base: int = 0  # crashes before the current worker took over (each worker gets its own restarts)
     _since: float = 0.0
 
     def to_state(self) -> dict:
@@ -133,7 +158,7 @@ class _Slot:
             **{k: getattr(self, k) for k in ("ckpt_count", "publishes", "rollbacks", "discarded_steps",
                                              "discarded_tokens", "crashes", "restarts", "notices", "wait_s",
                                              "ckpt_time_s", "ckpt_by_reason", "exposure", "active_s",
-                                             "max_unsaved")},
+                                             "max_unsaved", "worker", "handoffs", "crash_base")},
         }
 
     def load_state(self, s: dict) -> None:
@@ -147,6 +172,9 @@ class _Slot:
         self.exposure = float(s.get("exposure", 0.0))
         self.active_s = float(s.get("active_s", 0.0))
         self.max_unsaved = float(s.get("max_unsaved", 0.0))
+        self.worker = s.get("worker") or self.agent_id  # absent before handoffs existed
+        self.handoffs = list(s.get("handoffs", []))
+        self.crash_base = int(s.get("crash_base", 0))
 
 
 class RecoveryController:
@@ -158,7 +186,8 @@ class RecoveryController:
                  publish_hooks: Iterable[PublishHook] = (), checkpoint_policy: str = "every_step",
                  checkpoint_budget: float = 0.05, checkpoint_burst_s: float = 1.0,
                  checkpoint_weights: Weights = Weights(),
-                 work_source: Callable[[str], float] | None = None) -> None:
+                 work_source: Callable[[str], float] | None = None,
+                 workers: WorkerPool | None = None, max_handoffs: int = 1) -> None:
         if strategy not in RECOVERY_STRATEGIES:
             raise ValueError(f"unknown strategy {strategy!r}; choose from {sorted(RECOVERY_STRATEGIES)}")
         if verification not in ("gate", "optimistic"):
@@ -194,6 +223,10 @@ class RecoveryController:
         self.work_source = work_source
         self.wait_timeout_s = wait_timeout_s
         self.max_crash_restarts = max_crash_restarts
+        self.workers = workers  # None: an agent whose restarts are used up exits, and its task is abandoned
+        # Handoffs per task. When every agent fails on a task (an outage of the model itself, or a task that
+        # breaks it), handing it on again would never end: past this many, the last agent exits.
+        self.max_handoffs = max_handoffs
         self.on_state = on_state
         self.on_files_changed = on_files_changed
         self.publish_hooks = list(publish_hooks)
@@ -210,20 +243,31 @@ class RecoveryController:
     # ---- wiring ------------------------------------------------------------------------------
     def attach(self, agent_id: str, agent, worktree: Path) -> None:
         """Register an ``InstrumentedAgent`` (or any agent with ``step_hooks``) and wrap its environment."""
-        slot = _Slot(agent_id, agent, Path(worktree))
+        slot = _Slot(agent_id, agent, Path(worktree), worker=agent_id)
         self.slots[agent_id] = slot
+        self._wire(slot, agent)
+
+    def _wire(self, slot: _Slot, agent) -> None:
         agent.step_hooks.append(lambda _agent, _step: self._before_step(slot))
-        agent.env = ExchangeEnvironment(agent.env, self, agent_id)
-        self._persist_steps(slot)
+        agent.env = ExchangeEnvironment(agent.env, self, slot.agent_id)
+        self._persist_steps(agent)
+
+    def _who(self, slot_id: str) -> str:
+        """The manager's agent working on a slot (the slot id itself, until a handoff)."""
+        slot = self.slots.get(slot_id)
+        return slot.worker if slot is not None and slot.worker else slot_id
+
+    def _seat(self, worker: str) -> str:
+        """The slot a manager agent works on: the inverse of :meth:`_who`."""
+        return next((a for a, s in self.slots.items() if s.worker == worker), worker)
 
     @staticmethod
-    def _persist_steps(slot: _Slot) -> None:
+    def _persist_steps(agent) -> None:
         """Save ``steps.json`` / ``commands.json`` next to the trajectory whenever mini-swe-agent saves it.
 
         The trajectory itself is written atomically too. mini-swe-agent truncates the file before writing it, so
         a process killed in between would leave an empty trajectory that the resume cannot read.
         """
-        agent = slot.agent
         output = getattr(agent.config, "output_path", None)
         if output is None:
             return
@@ -408,13 +452,14 @@ class RecoveryController:
 
     def _wait_while_held(self, slot: _Slot) -> None:
         deadline = time.monotonic() + self.wait_timeout_s
-        while producers := self.manager.recovery_hold(slot.agent_id):
+        while producers := self.manager.recovery_hold(self._who(slot.agent_id)):
             if self.manager.release_recovery_hold(
-                slot.agent_id, exhausted=[p for p in producers if self._gave_up(p)],
+                self._who(slot.agent_id), exhausted=[p for p in producers if self._gave_up(self._seat(p))],
                 interrupted="timed_out" if time.monotonic() > deadline else None,
             ):
                 break
-            self._set_state(slot, "held", {"waiting_on_agent": ",".join(sorted(producers)), "reason": "hold"})
+            self._set_state(slot, "held", {"waiting_on_agent": ",".join(sorted(self._seat(p) for p in producers)),
+                                           "reason": "hold"})
             self._cv.wait(timeout=1.0)
 
     def _publication(self, version: str) -> Publish:
@@ -430,7 +475,8 @@ class RecoveryController:
         slot = self.slots[producer]
         pending = any(v.split("@")[0] == producer for v in self._verifying)
         return slot.state == "exited" or (
-            slot.state == "parked" and not slot.directives and not self.manager.recovery_hold(producer) and not pending
+            slot.state == "parked" and not slot.directives and not self.manager.recovery_hold(self._who(producer))
+            and not pending
         )
 
     @staticmethod
@@ -459,10 +505,11 @@ class RecoveryController:
 
     def _record_publish(self, agent_id: str, version: str, paths: list[str]) -> bool:
         checked = self.verifier is not None and (
-            self.verifier.should_check(agent_id) or self.manager.needs_recovery_verification(agent_id)
+            self.verifier.should_check(agent_id) or self.manager.needs_recovery_verification(self._who(agent_id))
         )
         pub = self.log.record_publish(agent_id, version, paths)
-        self.manager.record_publish(agent_id, version, sequence=pub.seq, paths=paths, verification_pending=checked)
+        self.manager.record_publish(self._who(agent_id), version, sequence=pub.seq, paths=paths,
+                                    verification_pending=checked)
         if checked:
             self._verifying.add(version)
             self._ensure_worker()
@@ -493,7 +540,7 @@ class RecoveryController:
                 self._checkpoint(slot, "pre-pull")
             changed, conflicts = self.exchange.merge_version(agent_id, producer, version, slot.worktree)
             pull = self.log.record_pull(agent_id, version, self._publication(version).agent)
-            self.manager.record_pull(agent_id, version, sequence=pull.seq)
+            self.manager.record_pull(self._who(agent_id), version, sequence=pull.seq)
             if self.on_files_changed is not None:
                 self.on_files_changed(agent_id, "pull")
             text = (f"Pulled {version} into your workspace. "
@@ -574,12 +621,72 @@ class RecoveryController:
             self._execute(plan)
             return plan
 
-    def report_crash(self, agent_id: str, error: str = "") -> RollbackPlan:
+    def report_crash(self, agent_id: str, error: str = "", *, handoff: bool = False) -> RollbackPlan:
+        """Recover a crashed agent with the strategy's crash planner.
+
+        With ``handoff``, the agent cannot continue (its restarts are used up). Its task then goes to a new agent
+        (``workers``) through the manager's two-phase transfer, and the checkpoint the planner chose for the
+        crashed slot is what the new agent continues from: ``arcade`` hands over the latest one, while
+        ``restart_agent`` hands over the first one, so the new agent starts the task over.
+        """
         with self._cv:
+            slot = self.slots[agent_id]
+            transfer = self._request_handoff(slot, error) if handoff else None
             fault = self.log.record_fault(FaultKind.CRASH, agent=agent_id, detail=error)
-            plan = self.crash_planner(agent_id, self.log.active(), current_cost=self._costs(), fault=fault)
-            self._execute(plan, crashed=agent_id)
+            try:
+                plan = self.crash_planner(agent_id, self.log.active(), current_cost=self._costs(), fault=fault)
+                if transfer is not None:
+                    self._complete_handoff(slot, transfer, plan.targets[agent_id], error)
+            except Exception as exc:
+                if transfer is not None:
+                    self.manager.cancel_transfer(transfer["transfer_id"], reason=f"handoff failed: {exc!r}"[:300])
+                raise
+            self._execute(plan, crashed=agent_id, handoff=transfer is not None)
             return plan
+
+    # ---- handoff: a task and its checkpoint go to a new agent (Part 2's transfer protocol) -----------
+    def _request_handoff(self, slot: _Slot, error: str) -> dict:
+        """Phase 1: a new agent, and the manager's approval. Raises if there is no pool or it is rejected."""
+        if self.workers is None:
+            raise RuntimeError("no worker pool: the task cannot be handed off")
+        if len(slot.handoffs) >= self.max_handoffs:
+            raise RuntimeError(f"{slot.agent_id} was already handed off {len(slot.handoffs)} time(s)")
+        worker = f"{slot.agent_id}-w{len(slot.handoffs) + 2}"
+        self.manager.register_agent(worker)
+        transfer = self.manager.request_transfer(
+            slot.agent_id, source_agent=slot.worker, target_agent=worker,
+            reason=f"{slot.worker} cannot continue ({slot.crashes - slot.crash_base} crashes): {error[:200]}")
+        if transfer["status"] != "approved":
+            raise RuntimeError(f"transfer of {slot.agent_id} rejected: {transfer['detail']}")
+        return transfer
+
+    def _complete_handoff(self, slot: _Slot, transfer: dict, ckpt: Checkpoint, error: str) -> None:
+        """Phase 2: the old agent stops, the new one gets the task's conversation, and the manager records the
+        handoff. The planned restore (a ``handoff`` directive) then puts the checkpoint's files and conversation
+        in place before the new agent's first step."""
+        old, worker = slot.agent, transfer["target_agent"]
+        files = git(self.repo, "diff", "--name-only", self.exchange.base, ckpt.tree).split()
+        record = {"checkpoint": ckpt.id, "tree": ckpt.tree, "reason": ckpt.reason, "workspace": str(slot.worktree),
+                  "files": files, "conversation_messages": ckpt.msg_index,
+                  "notes": f"{slot.worker} stopped: {error[:200]}"}
+        agent = self.workers.hire(slot.agent_id, worker, lambda a: self._wire(slot, a))
+        # Nothing is changed before this point. If the manager refuses now, the transfer is cancelled and the old
+        # agent exits; its open state has ended, and the task stays unfinished.
+        self.workers.release(slot.agent_id, slot.worker, f"handed {slot.agent_id} to {worker}")
+        self.manager.complete_transfer(transfer["transfer_id"], handoff=record)
+        # From here on the handoff cannot fail. Saving the state is its commit point for a process death: a resume
+        # replays the manager's transfer only if state.json names the new agent (run_arcade._replay_manager).
+        # The task's history carries over: its conversation (truncated to the checkpoint by the restore), its
+        # step log (Part 1's token counts are cumulative per task), and what it has spent against its limits.
+        agent.messages = list(old.messages)
+        agent.step_log = list(getattr(old, "step_log", []))
+        agent.n_calls, agent.cost = old.n_calls, old.cost
+        slot.agent = agent
+        slot.handoffs.append({"transfer_id": transfer["transfer_id"], "from": slot.worker, "to": worker,
+                              "at": time.time(), **record})
+        slot.worker, slot.crash_base = worker, slot.crashes
+        self._persist()
+        self.workers.begin(slot.agent_id, worker)
 
     def _costs(self) -> dict[str, float]:
         return {a: s.agent.cost for a, s in self.slots.items()}
@@ -599,7 +706,7 @@ class RecoveryController:
         versions, pulls = self._retracted_shares(events, blocked=blocked)
         self.manager.retract_exchange(versions=versions, pulls=pulls, reason="recovery")
 
-    def _execute(self, plan: RollbackPlan, crashed: str | None = None) -> None:
+    def _execute(self, plan: RollbackPlan, crashed: str | None = None, handoff: bool = False) -> None:
         pulled_bad = {a: sorted({p.version for p in self.log.pulls(a) if p.version in plan.blocked and p.seq > cp.seq})
                       for a, cp in plan.targets.items()}
         at_detection = {a: {"steps": len(getattr(s.agent, "step_log", [])), "cost": round(s.agent.cost, 6),
@@ -611,8 +718,10 @@ class RecoveryController:
         summary = plan.summary()
         self.manager.apply_recovery(
             sequence=self.log.now, fault={**summary["fault"], "detail": plan.fault.detail},
-            targets={a: cp.id for a, cp in plan.targets.items()}, fix_forward=plan.notify,
-            holds={a: needed for a, needed in plan.hold.items() if self.slots[a].state != "exited"},
+            targets={self._who(a): cp.id for a, cp in plan.targets.items()},
+            fix_forward=[self._who(a) for a in plan.notify],
+            holds={self._who(a): [self._who(p) for p in needed] for a, needed in plan.hold.items()
+                   if self.slots[a].state != "exited"},
             versions=versions, pulls=pulls,
         )
         for a in plan.order:
@@ -620,7 +729,12 @@ class RecoveryController:
             if slot.state == "exited":
                 continue
             if a in plan.targets:
-                if a == crashed:
+                if a == crashed and handoff:
+                    kind = "handoff"
+                    notice = (f"ARCADE handoff: you are taking over task {a} from another agent, which stopped with "
+                              f"an error ({plan.fault.detail[:200]}). Its workspace and conversation were restored "
+                              f"to its checkpoint {plan.targets[a].id}, and they are yours now. Continue the task.")
+                elif a == crashed:
                     kind = "crash"
                     notice = (f"ARCADE recovery: your run stopped with an error ({plan.fault.detail[:200]}). "
                               "Your workspace and conversation were restored to a checkpoint. Continue.")
@@ -773,6 +887,7 @@ class RecoveryController:
         step_now = not slot.resumed_parked
         result: dict = (agent.messages[-1].get("extra") or {}) if slot.resumed_parked else {}
         while True:
+            agent = slot.agent  # a handoff gives the task to a new agent
             if step_now:
                 try:
                     result = continue_run(agent) if started else agent.run(task)
@@ -781,15 +896,17 @@ class RecoveryController:
                     started = True
                     with self._cv:
                         slot.crashes += 1
-                        recoverable = slot.crashes <= self.max_crash_restarts and slot.ckpt_count > 0
+                        # Each agent gets max_crash_restarts restarts; after that, its task is handed off.
+                        handoff = slot.crashes - slot.crash_base > self.max_crash_restarts
+                        recoverable = slot.ckpt_count > 0 and (not handoff or self.workers is not None)
                         if recoverable:
                             try:
-                                self.report_crash(agent_id, repr(exc))
-                            except Exception:  # noqa: BLE001  (no usable checkpoint: give up on this agent)
+                                self.report_crash(agent_id, repr(exc), handoff=handoff)
+                            except Exception:  # noqa: BLE001  (no usable checkpoint or handoff: give up)
                                 recoverable = False
                         if not recoverable:
                             # Exit, so that pulls and holds waiting on this agent stop waiting for it.
-                            self.manager.release_recovery_hold(agent_id, interrupted="agent_exited")
+                            self.manager.release_recovery_hold(self._who(agent_id), interrupted="agent_exited")
                             self._set_state(slot, "exited", {"error": repr(exc)})
                             self._persist()
                             self._cv.notify_all()
@@ -801,11 +918,12 @@ class RecoveryController:
                 self._persist()
                 self._cv.notify_all()
                 deadline = time.monotonic() + self.wait_timeout_s
-                while not slot.directives and not self.manager.recovery_hold(agent_id) and not self.quiescent():
+                while not slot.directives and not self.manager.recovery_hold(self._who(agent_id)) \
+                        and not self.quiescent():
                     if time.monotonic() > deadline:
                         break
                     self._cv.wait(timeout=1.0)
-                if not slot.directives and not self.manager.recovery_hold(agent_id):
+                if not slot.directives and not self.manager.recovery_hold(self._who(agent_id)):
                     self._set_state(slot, "exited", {"exit_status": result.get("exit_status", "")})
                     self._persist()
                     self._cv.notify_all()
@@ -816,7 +934,7 @@ class RecoveryController:
         """Every agent is parked or exited, nothing is pending, and no verification is outstanding."""
         with self._cv:
             return not self._verifying and all(
-                s.state in ("parked", "exited") and not s.directives and not self.manager.recovery_hold(a)
+                s.state in ("parked", "exited") and not s.directives and not self.manager.recovery_hold(self._who(a))
                 for a, s in self.slots.items())
 
     # ---- durability and resume ---------------------------------------------------------------
@@ -872,10 +990,10 @@ class RecoveryController:
         """Import version records from pre-v2 recovery state."""
         for event in self.log.events:
             if isinstance(event, Publish):
-                self.manager.record_publish(event.agent, event.version, sequence=event.seq, paths=event.paths,
-                                            verification_pending=event.version in self._verifying)
+                self.manager.record_publish(self._who(event.agent), event.version, sequence=event.seq,
+                                            paths=event.paths, verification_pending=event.version in self._verifying)
             elif isinstance(event, Pull):
-                self.manager.record_pull(event.agent, event.version, sequence=event.seq)
+                self.manager.record_pull(self._who(event.agent), event.version, sequence=event.seq)
         for version, result in verifications.items():
             if version in self.exchange.commits and version not in self._verifying:
                 self.manager.record_version_result(version, outcome="passed" if result["pass"] else "failed",
@@ -902,7 +1020,7 @@ class RecoveryController:
                     (msgs[-1].get("extra") or {}).get("exit_status") == "Submitted"
                 if slot.ckpt_count == 0:
                     how[a] = "fresh"
-                elif submitted and not slot.directives and not self.manager.recovery_hold(a):
+                elif submitted and not slot.directives and not self.manager.recovery_hold(self._who(a)):
                     slot.resumed_parked = True
                     how[a] = "parked"
                 elif slot.directives:
@@ -938,7 +1056,9 @@ class RecoveryController:
                                "checkpoint_s": round(s.ckpt_time_s, 4),
                                "unsaved": {"mean_tokens": round(s.exposure / s.active_s, 1) if s.active_s else 0.0,
                                            "max_tokens": round(s.max_unsaved), "active_s": round(s.active_s, 3)},
-                               "publishes": s.publishes, "wait_s": dict(s.wait_s)}
+                               "publishes": s.publishes, "wait_s": dict(s.wait_s), "worker": s.worker,
+                               "handoffs": [{k: h[k] for k in ("from", "to", "checkpoint", "files", "transfer_id")}
+                                            for h in s.handoffs]}
                            for a, s in self.slots.items()},
                 "checkpoint_policy": self.checkpoint_policy,
                 "checkpoint_schedule": self.ckpt_sched.stats() if self.ckpt_sched is not None else None,

@@ -59,20 +59,28 @@ class ScriptedToolcallModel(DeterministicToolcallModel):
         self._calls = 0
         self.pace_s = 0.0  # seconds to "think" before each step (fault-injection runs)
         self.tokens_per_step = 0  # reported usage per step (checkpoint scheduling runs); nothing is spent
+        self.fail_from: int | None = None  # from this step of the main script on, every call fails (an outage)
 
-    def next_step(self, messages: list[dict]) -> Step:
+    def position(self, messages: list[dict]) -> tuple[str | None, int]:
+        """(branch, steps taken in it): the latest branch notice decides which script is running."""
         start, kind = 0, None
         for i, m in enumerate(messages):
             notice = (m.get("extra") or {}).get("arcade_notice")
             if notice in self.branches:
                 start, kind = i, notice
+        return kind, sum(1 for m in messages[start:] if m.get("role") == "assistant")
+
+    def next_step(self, messages: list[dict]) -> Step:
+        kind, n = self.position(messages)
         active = self.branches[kind] if kind is not None else self.script
-        n = sum(1 for m in messages[start:] if m.get("role") == "assistant")
         return active[n] if n < len(active) else ("Done.", SUBMIT)
 
     def query(self, messages: list[dict], **kwargs) -> dict:
         if self.pace_s:
             time.sleep(self.pace_s)
+        kind, n = self.position(messages)
+        if self.fail_from is not None and kind is None and n >= self.fail_from:
+            raise RuntimeError("scripted outage: this agent's model is unavailable")
         thought, command = self.next_step(messages)
         self._calls = max(self._calls, len(messages)) + 1  # unique tool-call ids, also after a resume
         turn = _turn(self._calls, thought, command)
@@ -229,6 +237,21 @@ def crash_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
     }
 
 
+def handoff_models(ts: TaskSet, coord: Path) -> dict[str, ScriptedToolcallModel]:
+    """T6. The T4/T5 workflow, except that B has more to do after D has built on its first version: it
+    documents ``select`` in its snapshot test and publishes again. D signals when it has pulled B."""
+    models = crash_models(ts, coord)
+    note = _replace("tests/test_golden_B.py", "def test_golden_B", "# Table.select on sample documents.\ndef test_golden_B")
+    models["B"] = ScriptedToolcallModel(models["B"].script + [
+        ("Wait for D to pick it up.", wait_for(coord / "D_pulled_B")),
+        ("Document select.", note),
+        ("Share the docs.", PUBLISH)])
+    d = list(models["D"].script)
+    d.insert([c for _, c in d].index("arcade-pull B") + 1, ("Signal.", _signal(coord, "D_pulled_B")))
+    models["D"] = ScriptedToolcallModel(d)
+    return models
+
+
 SEMANTIC_STRATEGIES = ("arcade", "no_cascade", "time_cut", "restart_all", "forward_only")
 CRASH_STRATEGIES = ("arcade", "restart_agent", "restart_all")
 
@@ -241,6 +264,9 @@ class Scenario:
     verify: frozenset[str]  # agents whose publishes are verified
     fault: dict | None = None  # FaultInjector arguments
     crash: dict | None = None  # CrashInjector arguments
+    # {"agent", "from_step"}: that agent's model fails at every call from this step of its script on, until its
+    # task is handed off to a new agent (whose model works). With "sticky": true, the new agents' models fail too.
+    outage: dict | None = None
     needs: frozenset[str] = frozenset()  # ground truth: agents whose own work the fault corrupts
     clean: frozenset[str] = frozenset()  # agents the fault never reaches
     strategies: tuple[str, ...] = SEMANTIC_STRATEGIES
@@ -266,6 +292,9 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
     Scenario("T5", "A crashes after B and C built on its published version", crash_models, frozenset(),
              crash={"agent": "A", "at_step": 4}, needs=frozenset("A"), clean=frozenset("BCD"),
              strategies=CRASH_STRATEGIES),
+    Scenario("T6", "B's model fails for good after D built on B's first version; its task is handed off",
+             handoff_models, frozenset(), outage={"agent": "B", "from_step": 6}, needs=frozenset("B"),
+             clean=frozenset("ACD"), strategies=CRASH_STRATEGIES),
 ]}
 
 

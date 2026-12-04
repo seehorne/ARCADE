@@ -61,7 +61,7 @@ def summarize(r: dict, ref: dict, sc: Scenario) -> dict:
     steps, base = _steps(r), _steps(ref)
     extra = {a: steps[a] - base[a] for a in steps}
     rolled = sorted(a for a, rec in r["agents"].items() if rec["recovery"]["rollbacks"] > 0)
-    producer = {(sc.fault or sc.crash or {}).get("agent")}
+    producer = {(sc.fault or sc.crash or sc.outage or {}).get("agent")}
     return {
         "scenario": sc.name, "strategy": r["strategy"], "pass": r["pass"], "tasks_passed": r["tasks_passed"],
         "stale_tests": stale_tests(r), "steps": sum(steps.values()), "extra_steps": sum(extra.values()), "steps_by_agent": steps,

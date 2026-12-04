@@ -426,6 +426,23 @@ class AgentTracker:
             self._transition(AgentState.DONE, self.clock(), details)
             self._finished = True
 
+    def release(self, *, reason: str) -> None:
+        """End the current state without finishing: the agent hands its unfinished task to another agent.
+
+        Part 2's transfer protocol needs the source agent idle (no open state) while the task stays unfinished,
+        so that the agent taking it over can continue it. Once the transfer completes, this tracker is not used
+        again. If it does not complete, the agent can still :meth:`finish`.
+        """
+        with self._lock:
+            if self._finished or self._state is None:
+                return
+            now = self.clock()
+            when = max(now, self._last_ts) if self._last_ts is not None else now
+            details = self._end_details(when, self.token_source(), self.metrics())
+            self._emit(EventKind.END, self._state, when, {**details, "released": reason})
+            self._state = None
+            self._state_started = None
+
     def reopen(self, *, reason: str) -> bool:
         """Clear a completed attempt and emit a replayable reopening event."""
         with self._lock:
@@ -492,19 +509,7 @@ class AgentTracker:
         metrics = self.metrics()
         tokens_at = dict(tokens_at) if tokens_at is not None else self.token_source()
         if self._state is not None:
-            assert self._state_started is not None
-            end_details: dict[str, Any] = {
-                "elapsed_seconds": round((when - self._state_started).total_seconds(), 6),
-                "commands": self._interval_commands,
-                "tokens": self._token_delta(self._interval_tokens, tokens_at),
-                "metrics": metrics,
-            }
-            if self._state is AgentState.WORKING_CODEBASE:
-                end_details["files"] = [
-                    {"path": path, **counts} for path, counts in sorted(self._interval_files.items())
-                ]
-                end_details["attribution"] = "ambiguous" if self._interval_ambiguous else "exclusive"
-            self._emit(EventKind.END, self._state, when, end_details)
+            self._emit(EventKind.END, self._state, when, self._end_details(when, tokens_at, metrics))
         self._state = new
         self._state_started = when
         self._interval_files = {}
@@ -512,6 +517,21 @@ class AgentTracker:
         self._interval_commands = 0
         self._interval_tokens = tokens_at
         self._emit(EventKind.START, new, when, {**start_details, "metrics": metrics})
+
+    def _end_details(self, when: datetime, tokens_at: Mapping[str, Any], metrics: Mapping[str, Any]) -> dict[str, Any]:
+        assert self._state_started is not None
+        end_details: dict[str, Any] = {
+            "elapsed_seconds": round((when - self._state_started).total_seconds(), 6),
+            "commands": self._interval_commands,
+            "tokens": self._token_delta(self._interval_tokens, tokens_at),
+            "metrics": metrics,
+        }
+        if self._state is AgentState.WORKING_CODEBASE:
+            end_details["files"] = [
+                {"path": path, **counts} for path, counts in sorted(self._interval_files.items())
+            ]
+            end_details["attribution"] = "ambiguous" if self._interval_ambiguous else "exclusive"
+        return end_details
 
     @staticmethod
     def _token_delta(start: Mapping[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:

@@ -899,6 +899,12 @@ class AgentManager:
             task.active_transfer = None
             source.current_task = None
             target.current_task = task.task_id
+            # Recovery holds name agents: the one waiting, and the producers it waits on. Both follow the task.
+            if source.agent_id in self._recovery_holds:
+                self._recovery_holds[target.agent_id] = self._recovery_holds.pop(source.agent_id)
+            for wait in self._recovery_holds.values():
+                if source.agent_id in wait:
+                    wait[target.agent_id] = wait.pop(source.agent_id)
             if target.current_state is AgentState.DONE:
                 target.current_state = None
                 target.state_started_at = None

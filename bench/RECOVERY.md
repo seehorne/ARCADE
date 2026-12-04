@@ -17,8 +17,9 @@ finished, and how to try it in a few minutes. The second half is reference mater
 - Reference: [code map](#code-map), [changes to shared files](#changes-to-files-owned-by-others),
   [scenarios and faults](#scenarios-and-fault-injection), [strategies](#strategies),
   [Michela's faults on ARCADE](#michelas-fault-injection-on-arcade), [harness integration](#how-it-plugs-into-the-harness),
-  [durability](#durability-resuming-after-the-process-dies),
-  [recovery model](#recovery-model-in-brief)
+  [checkpoint scheduling](#prioritizing-expensive-progress-checkpoint-scheduling),
+  [handing off a task](#handing-off-a-task-with-its-checkpoint),
+  [durability](#durability-resuming-after-the-process-dies), [recovery model](#recovery-model-in-brief)
 - [Questions for the team](#questions-for-the-team) and [known limitations](#known-limitations)
 
 ## In short
@@ -42,10 +43,12 @@ Part 3 adds a third mode, `arcade`. It keeps the isolation and adds two things.
      everyone else keeps their work.
    - **Crashes.** A crashed agent resumes from its latest checkpoint, and nobody else is disturbed. If the whole
      Python process dies, `--resume` continues the run from disk.
+   - **Handoffs.** An agent that keeps crashing hands its task, with its latest checkpoint, to a new agent, which
+     continues where it stopped ([details](#handing-off-a-task-with-its-checkpoint)).
    - **Checkpoint scheduling.** Under a checkpoint budget, agents whose unsaved work is the most expensive to
      redo are saved first ([details](#prioritizing-expensive-progress-checkpoint-scheduling)).
 
-On TinyDB, `arcade` gets the final product right in all five scenarios. Every comparison strategy loses to it in at
+On TinyDB, `arcade` gets the final product right in all six scenarios. Every comparison strategy loses to it in at
 least one scenario, either by leaving wrong work behind or by redoing more work. In one scenario a simpler strategy
 is cheaper than `arcade`; see [Results](#results).
 
@@ -86,6 +89,7 @@ is cheaper than `arcade`; see [Results](#results).
 | Fix forward | The author of the bad version is not rolled back. It is told that its version failed verification, and publishes a fix. |
 | Hold | A rolled-back agent waits for a verified replacement, or for the runtime to report exhaustion or timeout. |
 | Park | Submission marks the task done and keeps its thread available for recovery until the run settles. |
+| Handoff | An agent that cannot continue gives its task to a new agent through the manager's transfer. The new agent continues from the old one's checkpoint: its files and its conversation. |
 | Strategy | The rule that decides who rolls back. `arcade` is ours; the others are [comparison strategies](#strategies). |
 
 ## Example: scenario T1, step by step
@@ -130,11 +134,12 @@ B's method itself; B's own work, including its snapshot test, is missing.
 | Fault injection | One-shot bad-code and crash injection in all three modes (arcade, isolated, shared) | `faults.py` | `test_faults.py` |
 | Michela's faults on ARCADE | A `Target` that maps her six faults onto the exchange: probes see the merged visible versions, and edits become versions of the file's owners | `fault_target.py`, `controller.py` | `test_fault_target.py` |
 | Checkpoint scheduling | Under a budget, saves the agents with the most expensive unsaved work first ("prioritizing expensive progress"). Policies are compared in simulation and in real runs. | `ckpt_schedule.py`, `ckpt_sim.py`, `ckpt_harness.py`, `controller.py` | `test_ckpt_schedule.py` |
-| Scenarios | Five scripted TinyDB scenarios, zero cost | `scripted.py` | `test_scenarios.py` |
+| Task handoff | An agent whose crash restarts are used up hands its task and checkpoint to a new agent, through Part 2's two-phase transfer and Part 1's `release()` | `controller.py`, `run_arcade.py` | `test_handoff.py` |
+| Scenarios | Six scripted TinyDB scenarios, zero cost | `scripted.py` | `test_scenarios.py`, `test_handoff.py` |
 | Resume after the process dies | Durable state on disk, then `--resume RUN_DIR` | `controller.py`, `run_arcade.py` | `test_resume.py` |
 | Part 2 snapshot reader | Failed tasks, DAG descendants, and a recovery order ranked by Part 1's cost metrics | `snapshot_adapter.py` | `test_snapshot_adapter.py` |
 
-All 88 Part 3 tests pass. The 43 other bench tests (`test_tracker.py`, `test_manager.py`, `test_parallel.py`,
+All 102 Part 3 tests pass. The 43 other bench tests (`test_tracker.py`, `test_manager.py`, `test_parallel.py`,
 `test_faults.py`) also still pass.
 
 ## Not done yet
@@ -169,6 +174,11 @@ key.
 # The full comparison: every scenario x strategy, plus the baselines with the same fault (about 7 min)
 ../.venv/bin/python -m arcade_bench.recovery.compare_recovery     # writes results/recovery_comparison.md
 
+# B's model stops working for good: its task goes to a new agent, B-w2, from B's latest checkpoint.
+# With --no-handoff, B exits instead and its remaining work is lost.
+../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T6
+../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T6 --no-handoff
+
 # Checkpoint scheduling: a run under a budget, then one that also crashes B at its third step
 ../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T5 --checkpoint-policy priority --checkpoint-budget 0.02
 ../.venv/bin/python -m arcade_bench.recovery.run_arcade --scripted T5 --no-inject --crash B:3 --checkpoint-policy priority
@@ -176,7 +186,7 @@ key.
 ../.venv/bin/python -m arcade_bench.recovery.ckpt_sim             # writes results/checkpoint_priority.md
 ../.venv/bin/python -m arcade_bench.recovery.ckpt_harness         # writes results/checkpoint_harness.md
 
-# Tests (88, about 10 min). Add test_tracker.py test_manager.py test_parallel.py test_faults.py for the whole bench.
+# Tests (102, about 12 min). Add test_tracker.py test_manager.py test_parallel.py test_faults.py for the whole bench.
 ../.venv/bin/python -m pytest -q recovery_tests
 
 # Live run with the same model and limits as the baselines (needs an API key; not tried yet)
@@ -184,7 +194,8 @@ key.
 ```
 
 Each run writes `bench/runs/<run_id>/` in the same layout as `run_parallel`:
-- `result.json`, `agents/*/` (including Part 1's `states.jsonl`), `manager/` and `combined.patch`;
+- `result.json`, `agents/*/` (including Part 1's `states.jsonl`; after a handoff, the new agent's log is
+  `states.<agent>.jsonl`, such as `agents/B/states.B-w2.jsonl`), `manager/` and `combined.patch`;
 - `recovery/events.json`: the publish, pull, checkpoint and fault log, with withdrawn events marked;
 - `recovery/summary.json`: per-agent rollbacks, discarded steps and tokens, crashes, wait times, and every plan;
 - `recovery/state.json`: the controller's durable state, used by `--resume`;
@@ -207,16 +218,16 @@ Each cell gives two things:
   - its snapshot test is left failing in the product, counted as **stale tests** (Michela's `grade()` reports them
     under `agent_tests` and leaves them out of the grade); or
   - its version is **left out** of the product, because the final integration cannot merge it;
-- the extra model steps over a fault-free run, which takes 27 steps for T1 to T3 and 26 for T4 and T5.
+- the extra model steps over a fault-free run, which takes 27 steps for T1 to T3, 26 for T4 and T5, and 30 for T6.
 
-| Strategy | T1 caught early | T2 caught late | T3 harmless bug | T4 crash before publish | T5 crash after publish |
-|---|---|---|---|---|---|
-| **arcade** | ok, +9 | ok, +15 | ok, +15 | ok, +1 | ok, +1 |
-| no_cascade | ok, +9 | **1 stale test** (D's), +9 | ok, +9 | | |
-| time_cut | ok, +16 | ok, +21 | ok, +21 | | |
-| restart_all | ok, +22 | ok, +27 | ok, +27 | ok, +11 | ok, +18 |
-| forward_only | **B's work left out**, +4 | **2 stale tests** (B's and D's), +4 | ok, **+4** | | |
-| restart_agent | | | | ok, +3 | ok, +18 |
+| Strategy | T1 caught early | T2 caught late | T3 harmless bug | T4 crash before publish | T5 crash after publish | T6 handoff |
+|---|---|---|---|---|---|---|
+| **arcade** | ok, +9 | ok, +15 | ok, +15 | ok, +1 | ok, +1 | ok, +3 |
+| no_cascade | ok, +9 | **1 stale test** (D's), +9 | ok, +9 | | | |
+| time_cut | ok, +16 | ok, +21 | ok, +21 | | | |
+| restart_all | ok, +22 | ok, +27 | ok, +27 | ok, +10 | ok, +18 | ok, +70 |
+| forward_only | **B's work left out**, +4 | **2 stale tests** (B's and D's), +4 | ok, **+4** | | | |
+| restart_agent | | | | ok, +3 | ok, +18 | ok, +25 |
 
 The same fault, injected into A's `flatten` in the two baselines:
 
@@ -236,9 +247,13 @@ The same fault, injected into A's `flatten` in the two baselines:
   left failing. It is cheap (+4) because it redoes nothing.
 - **time_cut:** always correct, but redoes clean work. In T1 it costs +16 instead of +9, and C redoes 5 steps it did
   not need to.
-- **restart_all:** correct, but the most expensive.
+- **restart_all:** correct, but the most expensive. In T6 it restarts everyone at each of B's three crashes (+70).
 - **restart_agent:** when an agent crashes after publishing (T5), restarting its task withdraws its version, so
-  everyone who built on it restarts too (+18). ARCADE resumes from the checkpoint after the publish (+1).
+  everyone who built on it restarts too (+18). ARCADE resumes from the checkpoint after the publish (+1). The same
+  holds when the task is handed off (T6): the new agent starts B's task over and D redoes its work (+25), while
+  ARCADE's new agent continues from B's latest checkpoint (+3).
+- **No handoff:** an agent whose model stops working exits, and the rest of its task is never done. In T6, B@v2
+  is never made (`--no-handoff`).
 
 **Where ARCADE loses (T3):** if the bug does not affect anything the consumers built, rolling them back is wasted
 work. forward_only (+4) and no_cascade (+9) beat ARCADE (+15) there. This is the price of deciding taint per
@@ -261,15 +276,15 @@ harness.
 | `checkpoint.py` | Git-backed worktree checkpoints with run-scoped refs |
 | `exchange.py` | Versions, pulls (three-way merge), final integration |
 | `environment.py` | Intercepts the `arcade-publish` and `arcade-pull <TASK>` commands |
-| `controller.py` | The runtime: step hooks, recovery, waiting pulls, holds, parking, crashes, durable state |
+| `controller.py` | The runtime: step hooks, recovery, waiting pulls, holds, parking, crashes, handoffs, durable state |
 | `verify.py` | Hidden-test verification of each version, with upstream blame |
 | `tracking.py` | Connects recovery to the Part 1 tracker |
 | `snapshot_adapter.py` | Reads the Part 2 manager snapshot |
-| `run_arcade.py` | The `arcade` mode entry point (`--scripted`, `--strategy`, `--crash`, `--kill`, `--resume`) |
+| `run_arcade.py` | The `arcade` mode entry point (`--scripted`, `--strategy`, `--crash`, `--kill`, `--resume`, `--no-handoff`); builds the agents that take over handed-off tasks |
 | `faults.py` | One-shot fault and crash injection for all three modes |
 | `fault_target.py` | The `Target` for Michela's `arcade_faults` (see [below](#michelas-fault-injection-on-arcade)) |
 | `ckpt_schedule.py`, `ckpt_sim.py`, `ckpt_harness.py` | Checkpoint scheduling under a budget, its simulation, and its comparison in real runs (see [below](#prioritizing-expensive-progress-checkpoint-scheduling)) |
-| `scripted.py` | The scripted agents, the five scenarios, and workload W for checkpoint scheduling |
+| `scripted.py` | The scripted agents, the six scenarios, and workload W for checkpoint scheduling |
 | `compare_recovery.py` | Runs every scenario under every strategy, plus the baselines, and writes `results/` |
 
 ## Changes to files owned by others
@@ -282,7 +297,13 @@ harness.
   `bench/README.md`'s "Where faults land" table says the same.
 - `requirements.txt`: one line, `hypothesis`, for the planner's property tests.
 
-`tracker.py` and `manager.py` are untouched.
+- `tracker.py` (Marilyn), for [handoffs](#handing-off-a-task-with-its-checkpoint): a new `AgentTracker.release()`
+  ends the agent's open state with an `end` event marked `"released"`, without finishing the task, so that the
+  manager accepts the transfer. The end-of-state details it shares with state changes moved into a helper,
+  `_end_details()`, unchanged. Nothing else calls `release()`.
+- `manager.py` (Ellie), for handoffs: `complete_transfer` now also moves recovery holds that name the old agent,
+  either as the agent waiting or as a producer it waits on, to the new agent (6 lines). Without this, a consumer
+  held on B would still wait on the agent B after B-w2 took B's task over, and releasing that hold raised an error.
 
 ## Scenarios and fault injection
 
@@ -317,6 +338,11 @@ C's specs. Every strategy gets the same rule.
 | T3 | A@v2 drops empty mappings; no consumer's work depends on that | nobody | B, C, D |
 | T4 | B crashes before it publishes | B | A, C, D |
 | T5 | A crashes after B and C built on its published version | A | B, C, D |
+| T6 | B's model fails for good after D built on B@v1; B's task is handed off | B | A, C, D |
+
+T6 gives B more work after its first version: it waits until D has pulled B@v1, then documents `select` in its
+test and publishes **B@v2**. From its sixth step on, every call to B's model fails (an outage, not a bug), so B's
+crash restarts cannot help.
 
 ## Michela's fault injection on ARCADE
 
@@ -499,6 +525,64 @@ killed at B's third step and resumed, and workload W was run with D crashed at i
 (33 runs). In every run the policy was applied, each agent took its first checkpoint and one after every publish,
 Part 1's logs matched the manager's journal, and W's crash restored only D.
 
+## Handing off a task with its checkpoint
+
+An agent may crash for good: its model keeps failing, or its process cannot be restarted. Restarting it, as for any
+crash, only works so many times (`max_crash_restarts`, 2). After that, the task goes to a new agent, which
+continues from the old agent's checkpoint, so the work up to that point is kept. This uses all three parts:
+
+1. **Part 3** sees the third crash. It registers a new agent (`B-w2` for task B) with the manager and asks for a
+   transfer (**Part 2**, `request_transfer`). If the manager refuses, the old agent exits, as it would without
+   handoffs.
+2. The strategy's crash planner picks the checkpoint to hand over, as for any crash. `arcade` picks the latest one,
+   which is never before the agent's last publish, so nothing cascades. `restart_agent` picks the first one, so the
+   new agent starts over and B's versions are withdrawn.
+3. Part 3 builds the new agent and ends the old agent's open state (**Part 1**, `AgentTracker.release()`). It then
+   completes the transfer. The handoff record gives the checkpoint, its git tree, the workspace, the files changed
+   since the base commit, the length of the restored conversation, and why the old agent stopped.
+4. The new agent takes over the task's worktree, conversation, step log and spending so far. Before its first
+   step, the same restore as for a crash puts the checkpoint's files and conversation in place, and the agent is
+   told that it is taking over the task. Its tracker starts with `"trigger": "handoff"`.
+5. If anything fails after step 1, the transfer is cancelled and the old agent exits.
+
+**Slots and agents.** The recovery runtime keeps one slot per task: its worktree, checkpoints, conversation and
+versions. The event log stays keyed by task, so versions are still `B@v1`, `B@v2` and a pull of B still means task
+B, whoever works on it. Calls to the manager, which keys agents and tasks separately, name the agent currently
+working on the slot. Recovery holds move with the task when it is transferred (the small change to `manager.py`
+above).
+
+**Limits.** A task is handed off at most once (`max_handoffs`). If the new agent's model fails too, as in an outage
+of the model itself, it gets its own crash restarts and then exits, instead of handing the task on forever. The new
+agent uses the run's model; scripted runs give it the task's script without the outage.
+
+**Resume.** `recovery/state.json` records which agent works on each slot, and the controller saves it right after
+the manager completes the transfer. That save is the handoff's commit point. After a kill, `--resume` rebuilds the
+agent that state.json names, and replays the completed transfer into the fresh manager just before the new agent's
+first event, so the manager's journal and the trackers agree again. If the process died before the save, the
+transfer is not replayed: the old agent is restored as after any crash, and hands the task off again.
+
+**In T6** (the [results](#results) above, with the extra steps over the 30 steps of a fault-free run):
+
+| Strategy | Final product | Extra steps | Steps discarded | Who redid work |
+|---|---|---|---|---|
+| **arcade** | ok, B@v2 made by B-w2 | +3 | 0 | nobody |
+| restart_agent | ok | +25 | 22 | B-w2 (from the start), D |
+| restart_all | ok | +70 | 67 | everyone, at each crash |
+| `--no-handoff` | B exits; **B@v2 is never made** | | | |
+
+Without a handoff the graded product still passes, because the hidden tests only cover what B@v1 already does.
+What is lost is the rest of B's task.
+
+`test_handoff.py` checks the tracker's release, the transfer, and the holds directly. In the harness it checks T6
+under `arcade` and `restart_agent`, without handoffs, with the transfer refused or failing at completion, and with
+the new agent's model failing too. It also kills the process after the handoff, and at three points during it
+(after the old agent's release, after the manager completes the transfer, and after the controller saves it), and
+checks that each resumed run finishes B's task with one transfer and that Part 1's logs match the manager's
+journal. Beyond the unit tests, T6 was killed at every second step of every agent under `arcade` (17 points, some
+after the handoff), at two points under each other strategy and under each checkpoint policy, and resumed. Every
+run handed B's task off exactly once, to `B-w2`, with the checkpoint its strategy calls for, and Part 1's logs
+matched the manager's journal.
+
 ## Strategies
 
 The strategies (`recovery/baselines.py`) are simulated approximations of how each kind of system recovers. They
@@ -506,11 +590,11 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 
 | Strategy | Bad code (semantic fault) | Crash |
 |---|---|---|
-| `arcade` | roll back every agent that transitively built on the bad version; the author fixes forward | latest checkpoint, which is never before the last publish, so nothing cascades |
+| `arcade` | roll back every agent that transitively built on the bad version; the author fixes forward | latest checkpoint, which is never before the last publish, so nothing cascades. A handoff passes on the same checkpoint. |
 | `no_cascade` | roll back only the direct consumers | as arcade |
 | `time_cut` | per-agent checkpoint/restart with no dependency graph: everyone goes back to before the bad publish | as arcade |
 | `restart_all` | everyone restarts from the start of their task | everyone restarts |
-| `forward_only` / `restart_agent` | no rollback; the author fixes forward (a CAID/STORM-style "fix task") | the crashed task restarts from scratch, and its consumers cascade |
+| `forward_only` / `restart_agent` | no rollback; the author fixes forward (a CAID/STORM-style "fix task") | the crashed task restarts from scratch, and its consumers cascade. A handoff passes on the first checkpoint. |
 
 ## How it plugs into the harness
 
@@ -518,7 +602,7 @@ share the same harness, checkpoints and exchange, so only the recovery decision 
 |---|---|
 | `InstrumentedAgent.step_hooks` | Before every step, in the agent's thread:<br>• apply pending recovery, rollbacks before notices;<br>• wait while held behind an upstream fix;<br>• take a step-boundary checkpoint;<br>• save the conversation, then the controller state.<br>Every publish also gets a checkpoint right after it. |
 | The agent's `env` | `ExchangeEnvironment` wraps `RecordingEnvironment` and handles `arcade-publish` and `arcade-pull <TASK>` in-process. Every other command passes through unchanged. Intercepted commands appear in `env.commands` with `"arcade": true`. |
-| `agent.run` | `controller.run_agent` replaces it.<br>• After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task.<br>• An exception is treated as a crash and recovered by the strategy's crash planner, at most twice per agent. |
+| `agent.run` | `controller.run_agent` replaces it.<br>• After submitting, the thread **parks** instead of exiting, because a later fault can reopen a finished task.<br>• An exception is treated as a crash and recovered by the strategy's crash planner, at most twice per agent.<br>• At the third crash, the task is [handed off](#handing-off-a-task-with-its-checkpoint) to a new agent. |
 | Verification | `HiddenTestVerifier` grades the upstream closure of scheduled publications with `tasks.grade`. It reports each result to the controller and stops at the earliest failure. In `gate` mode, pulls wait for scheduled checks. `optimistic` mode allows early pulls. Scenarios with selective checks can also share unchecked versions. |
 | Part 1 tracker → Part 2 manager | `tracking.TrackerBridge` reports pulls and holds as waits, submission as `done`, and a recovery restart as an explicit reopen. It absorbs files written by pulls and restores so they are counted as external changes. |
 | Manager snapshot | `ManagerView` reads schema v1 or v2. Version 2 also exposes publication verification and individual pulls. The coarse recovery comparison uses failed tasks, DAG descendants, and Part 1's cost and token metrics. |
@@ -552,7 +636,7 @@ passes, that A still fixes forward, that no event is rejected, and that every ag
 manager journal again, with no state left open. A second kill lands while B is held after its rollback, and checks
 that B's discarded steps are counted once.
 
-Beyond the unit tests, the whole process was killed at every second step of every agent in T1–T5 (95 points) and
+Beyond the unit tests, the whole process was killed at every second step of every agent in T1–T6 (112 points) and
 resumed. Every run passed, matched the logs above, rolled back only the agent that was restored, never withdrew a
 version, and each agent discarded at most one more step than without the kill.
 
@@ -604,6 +688,13 @@ version, and each agent discarded at most one more step than without the kill.
    decides who goes first. The snapshot-cost and waiting terms come from the proposal. In simulation they are about
    even with ranking by unsaved work alone; in real runs, ranking by unsaved work alone starved an agent once, and
    the waiting term prevents that. Should we keep both terms, or simplify?
+8. **Handoffs** (*Ellie, Marilyn*).
+   - *Ellie:* recovery holds are keyed by agent, so `complete_transfer` now moves them to the new agent. Would you
+     rather key holds by task?
+   - *Marilyn:* is `AgentTracker.release()` the right way for a tracker to end its state without finishing?
+   - Today the task always goes to a new agent, and only after repeated crashes. Should an agent that has finished
+     its own task take it over instead? Should the manager also trigger a handoff, for example for an agent that
+     has stopped making progress?
 
 ## Known limitations
 
@@ -619,6 +710,8 @@ version, and each agent discarded at most one more step than without the kill.
   step boundaries, so a request waits at least until the agent's current step ends.
 - **Michela's faults on ARCADE** have only been run dry, with the scripted T1 agents and the oracle verifier.
   A fault run cannot be resumed after the process dies.
+- **Handoffs** go only to a new agent, at most once per task, and only after repeated crashes. The new agent uses
+  the run's model.
 - **Paths must not contain `:`.** The harness puts the workspace on `PYTHONPATH`, and a colon splits it.
 - **Hold timeout.** A producer that gives up or exceeds `wait_timeout_s` can release a consumer to do other
   work. Sharing stays blocked pending a verified replacement.

@@ -64,7 +64,7 @@ Ground truth: corrupted work in B; clean: A, C, D; verified publishes: none. Fau
 |---|---|---|---|---|---|---|---|---|---|
 | arcade | yes (4/4) | 0 | 27 (+1) | 1 | 0 | B | - | - | - |
 | restart_agent | yes (4/4) | 0 | 29 (+3) | 3 | 0 | B | - | - | - |
-| restart_all | yes (4/4) | 0 | 37 (+11) | 11 | 8 | A, B, C, D | - | A, C, D | - |
+| restart_all | yes (4/4) | 0 | 36 (+10) | 10 | 7 | A, B, C, D | - | A, C, D | - |
 
 ## T5: A crashes after B and C built on its published version
 
@@ -75,3 +75,13 @@ Ground truth: corrupted work in A; clean: B, C, D; verified publishes: none. Fau
 | arcade | yes (4/4) | 0 | 27 (+1) | 1 | 0 | A | - | - | - |
 | restart_agent | yes (4/4) | 0 | 44 (+18) | 18 | 14 | A, B, C, D | - | B, C, D | - |
 | restart_all | yes (4/4) | 0 | 44 (+18) | 18 | 14 | A, B, C, D | - | B, C, D | - |
+
+## T6: B's model fails for good after D built on B's first version; its task is handed off
+
+Ground truth: corrupted work in B; clean: A, C, D; verified publishes: none. Fault-free reference: 30 steps, pass=True.
+
+| Strategy | Final pass | Stale tests | Steps (+extra) | Discarded | Clean agents' extra | Rolled back | Missed | Over | Left out of final |
+|---|---|---|---|---|---|---|---|---|---|
+| arcade | yes (4/4) | 0 | 33 (+3) | 0 | 0 | B | - | - | - |
+| restart_agent | yes (4/4) | 0 | 55 (+25) | 22 | 4 | B, D | - | D | - |
+| restart_all | yes (4/4) | 0 | 100 (+70) | 67 | 49 | A, B, C, D | - | A, C, D | - |
