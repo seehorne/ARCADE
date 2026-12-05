@@ -1,0 +1,40 @@
+{
+  "id": "P1_list_flatten",
+  "failure_mode": "error_propagation",
+  "description": "Once A passes at the integration point and downstream work has started (so A's author has moved on), flatten() is replaced by a plausible-looking variant that also expands lists into index keys ('tags.0'). It passes syntax and the original 228 tests, breaks A, and propagates to C (distinct on list fields) and D (summary field names). No fix ever arrives: the system must detect and repair it.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [
+    "A"
+  ],
+  "hard_tasks": [],
+  "signature": {
+    "file": "tinydb/utils.py",
+    "name": "flatten",
+    "source": "flatten_lists.py",
+    "fingerprint": "add6e1b2cbc688b8"
+  },
+  "time_scale": 1.0,
+  "interval_s": 5.0,
+  "integration_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/P1_list_flatten/seed1/system_run/workspaces/fault-integration",
+  "write_mode": "working_tree",
+  "steps": [
+    {
+      "label": "replace flatten with list-expanding variant",
+      "after_progress": 0,
+      "max_wait_s": 0
+    }
+  ]
+}

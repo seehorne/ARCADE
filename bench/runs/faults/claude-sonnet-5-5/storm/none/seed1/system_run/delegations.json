@@ -1,0 +1,56 @@
+{
+  "delegation_plan": {
+    "first_round": {
+      "num_agents": 2,
+      "reasoning": "A (utils.flatten) is the base for B and C, and D needs B and C. A is tiny, so engineer_1 does it first and commits quickly. engineer_2 starts B (Table.select) in parallel against the agreed flatten contract, so neither engineer is idle. C comes next for engineer_1 once A is merged. D comes last, after B and C.",
+      "tasks": [
+        {
+          "engineer_id": "engineer_1",
+          "task_id": "task-A",
+          "file_path": "tinydb/utils.py",
+          "functions_to_implement": [
+            "flatten"
+          ],
+          "complexity": "simple",
+          "instruction": "Repo layout: tinydb/utils.py holds helpers (LRUCache, freeze, with_typehint, with `__all__` at the top). tinydb/table.py holds Table. Tests are in tests/ and run with `python -m pytest -q tests/`. The baseline passes. Task: add a module-level function `flatten(doc: Mapping, sep: str = '.') -> dict` to tinydb/utils.py and add 'flatten' to `__all__`. Behavior: (1) Nested Mappings are flattened recursively and the keys along the path are joined with `sep`, so {'a': {'b': 1}, 'c': 2} becomes {'a.b': 1, 'c': 2}. (2) Non-mapping values, including lists and tuples, are kept as-is and never descended into, so {'a': [1, {'b': 2}]} stays {'a': [1, {'b': 2}]}. (3) An empty nested mapping is kept as a leaf value, so {'a': {}} stays {'a': {}}. (4) Non-string keys are converted with str(), so {1: {2: 'x'}} becomes {'1.2': 'x'}. (5) Key order follows the input's iteration order, depth-first. (6) The input must not be modified. Import Mapping from collections.abc if needed. Run the full test suite and commit locally as soon as it passes. engineer_2 (select) and later tasks (distinct, summary) depend on this function."
+        },
+        {
+          "engineer_id": "engineer_2",
+          "task_id": "task-B",
+          "file_path": "tinydb/table.py",
+          "functions_to_implement": [
+            "Table.select"
+          ],
+          "complexity": "simple",
+          "instruction": "Repo layout: tinydb/table.py defines Table with all(), search(cond), get, count and other methods. tinydb/utils.py holds helpers. Tests are in tests/ and run with `python -m pytest -q tests/`. Task: add `Table.select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]`. Behavior: return one dict per document, using all documents if cond is None and otherwise only those matching cond (reuse all()/search()). Order results by ascending doc_id, sorting explicitly. Each result maps every requested field name to its value. Field names are dotted paths into nested documents such as 'address.city'. Resolve them by calling `tinydb.utils.flatten` on the document and looking the field up in the flat result. A requested field missing from a document is omitted from that document's dict. A document missing every field yields {} and is still included. Result keys follow the order of `fields`. You must use flatten. Dependency: `flatten(doc, sep='.') -> dict` is being added to tinydb/utils.py by engineer_1 in parallel and is NOT merged yet. It flattens nested mappings into dotted keys, keeps lists, tuples and empty dicts as leaf values, and converts non-string keys with str(). Import it in table.py by extending the existing `from .utils import LRUCache` line. Until it lands, test with a temporary local stand-in that you remove before committing, or wait for the merge. Do not commit your own copy of flatten, because it would conflict with engineer_1's. Run the full test suite and commit locally when done. Table.summary will build on select."
+        }
+      ]
+    },
+    "remaining_tasks": [
+      {
+        "task_id": "task-C",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.distinct"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A"
+        ]
+      },
+      {
+        "task_id": "task-D",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.summary"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A",
+          "task-B",
+          "task-C"
+        ]
+      }
+    ]
+  }
+}

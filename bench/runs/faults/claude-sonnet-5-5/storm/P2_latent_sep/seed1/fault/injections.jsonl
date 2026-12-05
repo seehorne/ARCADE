@@ -1,0 +1,2 @@
+{"t": 1796414186.2476459, "rel_s": 59.631, "event": "triggered", "progress": 1}
+{"t": 1796414186.2476459, "rel_s": 59.631, "event": "step", "index": 0, "label": "replace flatten with sep-ignoring variant", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796414190.888701, "due_at": 1796414186.2476459, "fired_by": "progress", "progress_at_apply": 1, "detail": ""}

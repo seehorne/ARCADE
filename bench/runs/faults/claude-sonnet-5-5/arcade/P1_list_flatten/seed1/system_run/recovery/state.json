@@ -1,0 +1,980 @@
+{
+ "strategy": "arcade",
+ "verification": "gate",
+ "log": {
+  "seq": 45,
+  "events": [
+   {
+    "seq": 1,
+    "agent": "A",
+    "id": "c000",
+    "msg_index": 2,
+    "n_calls": 0,
+    "cost": 0.0,
+    "tokens": 0,
+    "tree": "617e8fdb4479215a57213a48edf544ba9cf41987",
+    "reason": "init",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 2,
+    "agent": "D",
+    "id": "c000",
+    "msg_index": 2,
+    "n_calls": 0,
+    "cost": 0.0,
+    "tokens": 0,
+    "tree": "f38b4a73426541b65826c210b25e6fb5c53c54a9",
+    "reason": "init",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 3,
+    "agent": "B",
+    "id": "c000",
+    "msg_index": 2,
+    "n_calls": 0,
+    "cost": 0.0,
+    "tokens": 0,
+    "tree": "0568e48b86351e31f63cc90bc379ae9b72b6107b",
+    "reason": "init",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 4,
+    "agent": "C",
+    "id": "c000",
+    "msg_index": 2,
+    "n_calls": 0,
+    "cost": 0.0,
+    "tokens": 0,
+    "tree": "4c64f002252e9c936b9a53931eacdc39a9ccf574",
+    "reason": "init",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 5,
+    "agent": "C",
+    "id": "c001",
+    "msg_index": 3,
+    "n_calls": 1,
+    "cost": 0.007008000000000001,
+    "tokens": 0,
+    "tree": "d970acbced8b29f08514f0285a9c6790795e5b38",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 6,
+    "agent": "B",
+    "id": "c001",
+    "msg_index": 3,
+    "n_calls": 1,
+    "cost": 0.006958000000000001,
+    "tokens": 0,
+    "tree": "7dac9061faf99ec770436f19db71b86963ac2601",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 7,
+    "agent": "A",
+    "id": "c001",
+    "msg_index": 4,
+    "n_calls": 1,
+    "cost": 0.007105500000000001,
+    "tokens": 2423,
+    "tree": "c602d57551a64b639478918a720a4cf9edb935fd",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 8,
+    "agent": "A",
+    "id": "c002",
+    "msg_index": 6,
+    "n_calls": 2,
+    "cost": 0.015754900000000002,
+    "tokens": 6115,
+    "tree": "4605f0cb2d9032ecbbef0e959675dccc0ec7c4bf",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 9,
+    "agent": "A",
+    "version": "A@v1",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 10,
+    "agent": "A",
+    "id": "c003",
+    "msg_index": 7,
+    "n_calls": 3,
+    "cost": 0.0185902,
+    "tokens": 6115,
+    "tree": "09247c61ab7ee183f94e408d044a71e9f66114ab",
+    "reason": "post-publish",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 11,
+    "agent": "A",
+    "id": "c004",
+    "msg_index": 8,
+    "n_calls": 3,
+    "cost": 0.0185902,
+    "tokens": 10013,
+    "tree": "1cfa81c7f9e2e99cddfe4b07b05faf7aa9b3ef65",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 12,
+    "agent": "B",
+    "version": "A@v1",
+    "producer": "A",
+    "type": "Pull"
+   },
+   {
+    "seq": 13,
+    "agent": "C",
+    "version": "A@v1",
+    "producer": "A",
+    "type": "Pull"
+   },
+   {
+    "seq": 14,
+    "agent": "B",
+    "id": "c002",
+    "msg_index": 5,
+    "n_calls": 2,
+    "cost": 0.0082395,
+    "tokens": 2911,
+    "tree": "7a39cea0a7d79298fb2c353904c8b2abd8cb1cdf",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 15,
+    "agent": "C",
+    "id": "c002",
+    "msg_index": 6,
+    "n_calls": 2,
+    "cost": 0.009399400000000002,
+    "tokens": 3045,
+    "tree": "9e9bd3f7a55367998003cb5d50eb3c19e1f83886",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 16,
+    "agent": "B",
+    "id": "c003",
+    "msg_index": 7,
+    "n_calls": 3,
+    "cost": 0.0098665,
+    "tokens": 5985,
+    "tree": "7be7e726f536915ed2e785c1e06bbed1016c2737",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 17,
+    "agent": "C",
+    "id": "c003",
+    "msg_index": 8,
+    "n_calls": 3,
+    "cost": 0.015376200000000003,
+    "tokens": 7902,
+    "tree": "caaf5adb6dbb88750857a1500e3e27f55f36c25a",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 18,
+    "agent": "B",
+    "id": "c004",
+    "msg_index": 9,
+    "n_calls": 4,
+    "cost": 0.0132796,
+    "tokens": 9958,
+    "tree": "65a88a1d5d995c101774e681d90eccdc8fe056eb",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 19,
+    "agent": "A",
+    "version": "A@v2",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 20,
+    "agent": "C",
+    "id": "c004",
+    "msg_index": 10,
+    "n_calls": 4,
+    "cost": 0.029980800000000005,
+    "tokens": 15379,
+    "tree": "82d45963141e2a6db1b5f394c19acc5fcca3e372",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 21,
+    "agent": "B",
+    "id": "c005",
+    "msg_index": 12,
+    "n_calls": 5,
+    "cost": 0.024122700000000004,
+    "tokens": 15859,
+    "tree": "a82b2c0a360e98ab1bd430000c5f270f91297557",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 22,
+    "agent": "B",
+    "version": "B@v1",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 23,
+    "agent": "B",
+    "id": "c006",
+    "msg_index": 13,
+    "n_calls": 6,
+    "cost": 0.027396700000000003,
+    "tokens": 15859,
+    "tree": "1074fee49cddf77097e6befda44e5855b327c41b",
+    "reason": "post-publish",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 24,
+    "agent": "B",
+    "id": "c007",
+    "msg_index": 14,
+    "n_calls": 6,
+    "cost": 0.027396700000000003,
+    "tokens": 21984,
+    "tree": "503974ac4af1cc9c69cc6da15ea57615389b68aa",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 25,
+    "kind": "semantic",
+    "version": "A@v2",
+    "agent": "A",
+    "detail": "hidden tests failed: 1 failed, 8 passed in 0.28s",
+    "type": "Fault"
+   },
+   {
+    "seq": 26,
+    "agent": "A",
+    "id": "c005",
+    "msg_index": 11,
+    "n_calls": 4,
+    "cost": 0.0200462,
+    "tokens": 14050,
+    "tree": "444256efc6821b58fe34391595b8f9c179b9df6e",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 27,
+    "agent": "C",
+    "id": "c005",
+    "msg_index": 12,
+    "n_calls": 5,
+    "cost": 0.040257100000000004,
+    "tokens": 23637,
+    "tree": "94c2900c45e15d349828a139c82cfcaf1a262003",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 28,
+    "agent": "A",
+    "id": "c006",
+    "msg_index": 13,
+    "n_calls": 5,
+    "cost": 0.0230373,
+    "tokens": 18427,
+    "tree": "c3fcec3a050a52c799449b383cfa31d4125a4c5f",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 29,
+    "agent": "C",
+    "version": "C@v1",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 30,
+    "agent": "C",
+    "id": "c006",
+    "msg_index": 13,
+    "n_calls": 6,
+    "cost": 0.04364950000000001,
+    "tokens": 23637,
+    "tree": "60a24ee3666925325fe0d85b6ad2c743a2c2eac0",
+    "reason": "post-publish",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 31,
+    "agent": "C",
+    "id": "c007",
+    "msg_index": 14,
+    "n_calls": 6,
+    "cost": 0.04364950000000001,
+    "tokens": 32098,
+    "tree": "8a1b2499fa1a29989d58c169b4e26a39e2ba30af",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 32,
+    "agent": "D",
+    "version": "B@v1",
+    "producer": "B",
+    "type": "Pull"
+   },
+   {
+    "seq": 33,
+    "agent": "A",
+    "id": "c007",
+    "msg_index": 15,
+    "n_calls": 6,
+    "cost": 0.033133,
+    "tokens": 24471,
+    "tree": "8ff0e577f21feab52e624cb909169b2e2b508dfc",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 34,
+    "agent": "A",
+    "version": "A@v3",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 35,
+    "agent": "A",
+    "id": "c008",
+    "msg_index": 16,
+    "n_calls": 7,
+    "cost": 0.036272200000000004,
+    "tokens": 24471,
+    "tree": "fe6ff3639082054c862781f99a7aa51b0b5d731c",
+    "reason": "post-publish",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 36,
+    "agent": "A",
+    "id": "c009",
+    "msg_index": 17,
+    "n_calls": 7,
+    "cost": 0.036272200000000004,
+    "tokens": 30736,
+    "tree": "9254c489ac559fbb477ff3cab4cd9ba399f691f7",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 37,
+    "agent": "D",
+    "version": "C@v1",
+    "producer": "C",
+    "type": "Pull"
+   },
+   {
+    "seq": 38,
+    "agent": "D",
+    "id": "c001",
+    "msg_index": 5,
+    "n_calls": 1,
+    "cost": 0.0092405,
+    "tokens": 3394,
+    "tree": "633ae938cec0ed92cd70e10977febd7b99625076",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 39,
+    "agent": "D",
+    "id": "c002",
+    "msg_index": 7,
+    "n_calls": 2,
+    "cost": 0.0115859,
+    "tokens": 7169,
+    "tree": "e27535dd6031ef311baa2615f820bb642780fdac",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 40,
+    "agent": "D",
+    "id": "c003",
+    "msg_index": 9,
+    "n_calls": 3,
+    "cost": 0.0143515,
+    "tokens": 11417,
+    "tree": "7dc539cccdc9b0fa501d5b63992b67281e212eb0",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 41,
+    "agent": "D",
+    "id": "c004",
+    "msg_index": 11,
+    "n_calls": 4,
+    "cost": 0.01744,
+    "tokens": 16290,
+    "tree": "e20eb1457453ac589aac9a7f8b547feadcff099d",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 42,
+    "agent": "D",
+    "id": "c005",
+    "msg_index": 13,
+    "n_calls": 5,
+    "cost": 0.027698,
+    "tokens": 22814,
+    "tree": "144b0aa604f521df4e60d43f8f4b25b1471e8a9e",
+    "reason": "step",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 43,
+    "agent": "D",
+    "version": "D@v1",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "type": "Publish"
+   },
+   {
+    "seq": 44,
+    "agent": "D",
+    "id": "c006",
+    "msg_index": 14,
+    "n_calls": 6,
+    "cost": 0.0311949,
+    "tokens": 22814,
+    "tree": "160af41ce7f56c205204e5fa6f3e1396c815f828",
+    "reason": "post-publish",
+    "type": "Checkpoint"
+   },
+   {
+    "seq": 45,
+    "agent": "D",
+    "id": "c007",
+    "msg_index": 15,
+    "n_calls": 6,
+    "cost": 0.0311949,
+    "tokens": 29632,
+    "tree": "b851efa97ae82b72547c85a48d2ad71e34e2a129",
+    "reason": "step",
+    "type": "Checkpoint"
+   }
+  ],
+  "retracted": [],
+  "blocked": [
+   "A@v2"
+  ],
+  "plans": [
+   {
+    "fault": {
+     "kind": "semantic",
+     "version": "A@v2",
+     "agent": "A"
+    },
+    "targets": {},
+    "blocked": [
+     "A@v2"
+    ],
+    "notify": {
+     "A": "fix_forward"
+    },
+    "hold": {},
+    "order": [
+     "A"
+    ],
+    "est_lost_cost": {}
+   }
+  ]
+ },
+ "exchange": {
+  "commits": {
+   "A@v1": "158881a285c21dbabe4917938672c7e09e1f7be0",
+   "A@v2": "753f550123389a02537bb3efcced5a930504ba12",
+   "B@v1": "5833a1ad949ce54e6268e6d96808e87bced0c6b1",
+   "C@v1": "82e5e151a548736743d9386dfae5f20f2f5a0d08",
+   "A@v3": "c2acc273ad0498b0dd2fab50177a0669bdeb5d55",
+   "D@v1": "d64786956e6223d6afd91558a44049c2915921c7"
+  },
+  "counter": {
+   "A": 3,
+   "B": 1,
+   "C": 1,
+   "D": 1
+  }
+ },
+ "manager_exchange": {
+  "versions": {
+   "A@v1": {
+    "task_id": "A",
+    "agent_id": "A",
+    "sequence": 9,
+    "published_at": "2026-12-04T17:55:09.409678+00:00",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "status": "available",
+    "withdrawal_reason": null,
+    "verification": {
+     "status": "passed",
+     "detail": "ok",
+     "recorded_at": "2026-12-04T17:55:15.682558+00:00"
+    }
+   },
+   "A@v2": {
+    "task_id": "A",
+    "agent_id": "A",
+    "sequence": 19,
+    "published_at": "2026-12-04T17:55:26.540704+00:00",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "status": "withdrawn",
+    "withdrawal_reason": "verification_failed",
+    "verification": {
+     "status": "failed",
+     "detail": "hidden tests failed: 1 failed, 8 passed in 0.28s",
+     "recorded_at": "2026-12-04T17:55:36.409440+00:00"
+    }
+   },
+   "B@v1": {
+    "task_id": "B",
+    "agent_id": "B",
+    "sequence": 22,
+    "published_at": "2026-12-04T17:55:32.664739+00:00",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "status": "available",
+    "withdrawal_reason": null,
+    "verification": {
+     "status": "passed",
+     "detail": "ok",
+     "recorded_at": "2026-12-04T17:55:43.826023+00:00"
+    }
+   },
+   "C@v1": {
+    "task_id": "C",
+    "agent_id": "C",
+    "sequence": 29,
+    "published_at": "2026-12-04T17:55:40.488758+00:00",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "status": "available",
+    "withdrawal_reason": null,
+    "verification": {
+     "status": "passed",
+     "detail": "ok",
+     "recorded_at": "2026-12-04T17:55:50.530937+00:00"
+    }
+   },
+   "A@v3": {
+    "task_id": "A",
+    "agent_id": "A",
+    "sequence": 34,
+    "published_at": "2026-12-04T17:55:48.047652+00:00",
+    "paths": [
+     "tinydb/utils.py"
+    ],
+    "status": "available",
+    "withdrawal_reason": null,
+    "verification": {
+     "status": "passed",
+     "detail": "ok",
+     "recorded_at": "2026-12-04T17:55:57.103923+00:00"
+    }
+   },
+   "D@v1": {
+    "task_id": "D",
+    "agent_id": "D",
+    "sequence": 43,
+    "published_at": "2026-12-04T17:56:05.015827+00:00",
+    "paths": [
+     "tinydb/table.py",
+     "tinydb/utils.py"
+    ],
+    "status": "available",
+    "withdrawal_reason": null,
+    "verification": {
+     "status": "passed",
+     "detail": "ok",
+     "recorded_at": "2026-12-04T17:56:14.100053+00:00"
+    }
+   }
+  },
+  "pulls": [
+   {
+    "agent_id": "B",
+    "task_id": "B",
+    "version": "A@v1",
+    "sequence": 12,
+    "pulled_at": "2026-12-04T17:55:16.040228+00:00",
+    "retracted": false
+   },
+   {
+    "agent_id": "C",
+    "task_id": "C",
+    "version": "A@v1",
+    "sequence": 13,
+    "pulled_at": "2026-12-04T17:55:16.319630+00:00",
+    "retracted": false
+   },
+   {
+    "agent_id": "D",
+    "task_id": "D",
+    "version": "B@v1",
+    "sequence": 32,
+    "pulled_at": "2026-12-04T17:55:44.186790+00:00",
+    "retracted": false
+   },
+   {
+    "agent_id": "D",
+    "task_id": "D",
+    "version": "C@v1",
+    "sequence": 37,
+    "pulled_at": "2026-12-04T17:55:50.893527+00:00",
+    "retracted": false
+   }
+  ]
+ },
+ "manager_recovery": {
+  "holds": {},
+  "sharing_blocks": {},
+  "decisions": [
+   {
+    "decision_id": "decision-000012",
+    "timestamp": "2026-12-04T17:55:36.413910+00:00",
+    "kind": "recovery_plan",
+    "outcome": "applied",
+    "rationale": "accepted recovery plan",
+    "context": {
+     "sequence": 25,
+     "fault": {
+      "kind": "semantic",
+      "version": "A@v2",
+      "agent": "A",
+      "detail": "hidden tests failed: 1 failed, 8 passed in 0.28s"
+     },
+     "targets": {},
+     "fix_forward": [
+      "A"
+     ],
+     "withdrawn_versions": [
+      "A@v2"
+     ],
+     "retracted_pulls": []
+    }
+   },
+   {
+    "decision_id": "decision-000013",
+    "timestamp": "2026-12-04T17:55:36.413910+00:00",
+    "kind": "sharing_paused",
+    "outcome": "paused",
+    "rationale": "waiting for a verified replacement",
+    "context": {
+     "task_id": "A",
+     "sequence": 25
+    }
+   },
+   {
+    "decision_id": "decision-000020",
+    "timestamp": "2026-12-04T17:55:57.103923+00:00",
+    "kind": "sharing_resumed",
+    "outcome": "verified",
+    "rationale": "replacement passed verification",
+    "context": {
+     "task_id": "A",
+     "version": "A@v3",
+     "sequence": 25
+    }
+   }
+  ]
+ },
+ "slots": {
+  "A": {
+   "directives": [],
+   "ckpt_count": 10,
+   "publishes": 2,
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [
+    "fix_forward"
+   ],
+   "wait_s": {
+    "parked": 46.901
+   },
+   "ckpt_time_s": 1.6437046439386904,
+   "ckpt_by_reason": {
+    "init": 1,
+    "step": 7,
+    "post-publish": 2
+   },
+   "exposure": 3710.3564189462923,
+   "active_s": 31.77406715496909,
+   "max_unsaved": 6736.0,
+   "worker": "A",
+   "handoffs": [],
+   "crash_base": 0
+  },
+  "B": {
+   "directives": [],
+   "ckpt_count": 8,
+   "publishes": 1,
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "wait_s": {
+    "pulling": 14.954,
+    "parked": 39.949
+   },
+   "ckpt_time_s": 1.717265574989142,
+   "ckpt_by_reason": {
+    "init": 1,
+    "step": 6,
+    "post-publish": 1
+   },
+   "exposure": 4873.78655534485,
+   "active_s": 23.50921742702485,
+   "max_unsaved": 6273.0,
+   "worker": "B",
+   "handoffs": [],
+   "crash_base": 0
+  },
+  "C": {
+   "directives": [],
+   "ckpt_count": 8,
+   "publishes": 1,
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "wait_s": {
+    "pulling": 15.208,
+    "parked": 31.912
+   },
+   "ckpt_time_s": 1.8021731770422775,
+   "ckpt_by_reason": {
+    "init": 1,
+    "step": 6,
+    "post-publish": 1
+   },
+   "exposure": 6826.975110753556,
+   "active_s": 30.86442222300684,
+   "max_unsaved": 8609.0,
+   "worker": "C",
+   "handoffs": [],
+   "crash_base": 0
+  },
+  "D": {
+   "directives": [],
+   "ckpt_count": 8,
+   "publishes": 1,
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "wait_s": {
+    "pulling": 51.03,
+    "parked": 7.112
+   },
+   "ckpt_time_s": 1.6164738030347507,
+   "ckpt_by_reason": {
+    "init": 1,
+    "step": 6,
+    "post-publish": 1
+   },
+   "exposure": 7552.444294084853,
+   "active_s": 20.40479653395596,
+   "max_unsaved": 6966.0,
+   "worker": "D",
+   "handoffs": [],
+   "crash_base": 0
+  }
+ },
+ "records": [
+  {
+   "strategy": "arcade",
+   "plan": {
+    "fault": {
+     "kind": "semantic",
+     "version": "A@v2",
+     "agent": "A"
+    },
+    "targets": {},
+    "blocked": [
+     "A@v2"
+    ],
+    "notify": {
+     "A": "fix_forward"
+    },
+    "hold": {},
+    "order": [
+     "A"
+    ],
+    "est_lost_cost": {}
+   },
+   "pulled_bad": {},
+   "at_detection": {
+    "A": {
+     "steps": 4,
+     "cost": 0.020046,
+     "state": "parked"
+    },
+    "B": {
+     "steps": 7,
+     "cost": 0.029098,
+     "state": "parked"
+    },
+    "C": {
+     "steps": 4,
+     "cost": 0.040257,
+     "state": "running"
+    },
+    "D": {
+     "steps": 0,
+     "cost": 0.009241,
+     "state": "pulling"
+    }
+   },
+   "detected_at": 1796406936.416982
+  }
+ ],
+ "verifying": [],
+ "verifier": {
+  "cache": {
+   "A@v1": {
+    "version": "A@v1",
+    "task": "A",
+    "pass": true,
+    "detail": "ok"
+   },
+   "A@v2": {
+    "version": "A@v2",
+    "task": "A",
+    "pass": false,
+    "detail": "hidden tests failed: 1 failed, 8 passed in 0.28s"
+   },
+   "B@v1": {
+    "version": "B@v1",
+    "task": "B",
+    "pass": true,
+    "detail": "ok"
+   },
+   "C@v1": {
+    "version": "C@v1",
+    "task": "C",
+    "pass": true,
+    "detail": "ok"
+   },
+   "A@v3": {
+    "version": "A@v3",
+    "task": "A",
+    "pass": true,
+    "detail": "ok"
+   },
+   "D@v1": {
+    "version": "D@v1",
+    "task": "D",
+    "pass": true,
+    "detail": "ok"
+   }
+  },
+  "history": [
+   {
+    "version": "A@v1",
+    "task": "A",
+    "pass": true,
+    "detail": "ok"
+   },
+   {
+    "version": "A@v2",
+    "task": "A",
+    "pass": false,
+    "detail": "hidden tests failed: 1 failed, 8 passed in 0.28s"
+   },
+   {
+    "version": "B@v1",
+    "task": "B",
+    "pass": true,
+    "detail": "ok"
+   },
+   {
+    "version": "C@v1",
+    "task": "C",
+    "pass": true,
+    "detail": "ok"
+   },
+   {
+    "version": "A@v3",
+    "task": "A",
+    "pass": true,
+    "detail": "ok"
+   },
+   {
+    "version": "D@v1",
+    "task": "D",
+    "pass": true,
+    "detail": "ok"
+   }
+  ]
+ },
+ "verify_errors": []
+}

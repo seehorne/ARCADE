@@ -1,0 +1,1 @@
+{"type": "move_method", "file": "tinydb/table.py", "cls": "Table", "name": "clear_cache", "after": "__iter__"}

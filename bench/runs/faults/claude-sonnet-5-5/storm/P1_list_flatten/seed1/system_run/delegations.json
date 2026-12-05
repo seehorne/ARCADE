@@ -1,0 +1,56 @@
+{
+  "delegation_plan": {
+    "first_round": {
+      "num_agents": 2,
+      "reasoning": "A (flatten) is the base dependency of B, C and D, so it goes first and is small. B (select) needs only flatten's fixed signature, so engineer_2 can start it now against a temporary local flatten. C (distinct) goes to whichever engineer finishes first. D (summary) needs B, C and A merged, so it goes last.",
+      "tasks": [
+        {
+          "engineer_id": "engineer_1",
+          "task_id": "task-A-flatten",
+          "file_path": "tinydb/utils.py",
+          "functions_to_implement": [
+            "flatten"
+          ],
+          "complexity": "simple",
+          "instruction": "Repo layout: tinydb/utils.py holds helpers (LRUCache, freeze, with_typehint, and an `__all__` tuple). tinydb/table.py holds Table. Other engineers will build Table.select, Table.distinct and Table.summary on top of your function, so commit as soon as it is done. Task: add `flatten(doc: Mapping, sep: str = '.') -> dict` to tinydb/utils.py and add 'flatten' to `__all__`. Import Mapping from collections.abc if needed. Behavior: nested Mappings are flattened recursively, with the path keys joined by `sep` (flatten({'a': {'b': 1}, 'c': 2}) == {'a.b': 1, 'c': 2}). Non-mapping values, including lists and tuples, are kept as-is and not descended into (flatten({'a': [1, {'b': 2}]}) == {'a': [1, {'b': 2}]}). An empty nested mapping stays a leaf value (flatten({'a': {}}) == {'a': {}}). Non-string keys are converted with str() (flatten({1: {2: 'x'}}) == {'1.2': 'x'}). Key order follows the input's iteration order, depth-first. The input must not be modified. Run `python -m pytest -q tests/` and make sure all existing tests pass, then commit locally."
+        },
+        {
+          "engineer_id": "engineer_2",
+          "task_id": "task-B-select",
+          "file_path": "tinydb/table.py",
+          "functions_to_implement": [
+            "Table.select"
+          ],
+          "complexity": "medium",
+          "instruction": "Repo layout: tinydb/table.py defines Table, which has all(), search(cond), get(), count() and so on. Documents are Document (dict subclass) objects with a doc_id. tinydb/utils.py will get `flatten(doc, sep='.') -> dict`, which flattens nested mappings into dotted keys. Engineer_1 is adding it in parallel and it is not merged yet. You may use a temporary local copy to test, but do not commit your own copy in utils.py. Merge or rebase onto engineer_1's version once it lands. Task: add `Table.select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]` and import flatten from .utils. Behavior: return one dict per document. Use all documents if cond is None, otherwise only those matching cond. Order the results by ascending doc_id. Each result maps each requested field name to its value. Field names are dotted paths such as 'address.city', resolved by calling flatten on the document and looking the field up in the result. A field missing from a document is omitted from that document's dict. A document missing every field yields {} and is still included. The keys of each result dict follow the order of `fields`. You must use the flatten helper. Run `python -m pytest -q tests/` and make sure all existing tests pass, then commit locally."
+        }
+      ]
+    },
+    "remaining_tasks": [
+      {
+        "task_id": "task-C-distinct",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.distinct"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten"
+        ]
+      },
+      {
+        "task_id": "task-D-summary",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.summary"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten",
+          "task-B-select",
+          "task-C-distinct"
+        ]
+      }
+    ]
+  }
+}

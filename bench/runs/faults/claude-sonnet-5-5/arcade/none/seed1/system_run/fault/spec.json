@@ -1,0 +1,15 @@
+{
+  "id": "none",
+  "failure_mode": "control",
+  "description": "No fault; probes only.",
+  "trigger": null,
+  "delay_s": 0.0,
+  "faulted_tasks": [],
+  "hard_tasks": [],
+  "signature": null,
+  "time_scale": 1.0,
+  "interval_s": 5.0,
+  "integration_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/none/seed1/system_run/workspaces/fault-integration",
+  "write_mode": "working_tree",
+  "steps": []
+}

@@ -1,0 +1,154 @@
+# Multi-Agent Patch Summary
+# Base commit: edff96aeb2616402e9489d46e90a592c05565621
+#
+# Agent Contributions:
+#
+# ======================================================================
+
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..0f160a6 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,8 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++# engineer_2: import flatten for Table.select
++from .utils import LRUCache, flatten, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -715,6 +716,27 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    # engineer_2: project documents onto dotted-path fields, ordered by doc_id
++    def select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]:
++        """
++        Select dotted-path fields from documents.
++
++        :param fields: the dotted field names (e.g. ``'address.city'``)
++        :param cond: optional condition; all documents if ``None``
++        :returns: one dict per document ordered by ascending doc_id, mapping
++                  each present requested field to its value. Missing fields
++                  are omitted.
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        results = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            results.append({f: flat[f] for f in fields if f in flat})
++
++        return results
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
+@@ -722,6 +744,57 @@ class Table:
+ 
+         self._query_cache.clear()
+ 
++    # engineer_1: unique values of a dotted-path field, in doc_id first-seen order
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field across documents.
++
++        :param field: the dotted field name (e.g. ``'address.city'``)
++        :param cond: optional condition; all documents if ``None``
++        :returns: the unique values in order of first occurrence by ascending
++                  doc_id. Documents missing the field are skipped.
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        seen = set()
++        values = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++
++            value = flat[field]
++            key = freeze(value)
++            if key not in seen:
++                seen.add(key)
++                values.append(value)
++
++        return values
++
++    # engineer_2: summarize document count and per-field presence/distinct counts
++    def summary(self) -> dict:
++        """
++        Summarize the table.
++
++        :returns: ``{'count': <number of documents>, 'fields': {...}}`` where
++                  ``fields`` maps each dotted field name (sorted
++                  alphabetically) to ``{'present': <documents containing the
++                  field>, 'distinct': <number of distinct values>}``.
++        """
++
++        names = sorted({name for doc in self.all() for name in flatten(doc)})
++        selected = self.select(names)
++
++        fields = {}
++        for name in names:
++            fields[name] = {
++                'present': sum(1 for row in selected if name in row),
++                'distinct': len(self.distinct(name)),
++            }
++
++        return {'count': len(self), 'fields': fields}
++
+     def __len__(self):
+         """
+         Count the total number of documents in this table.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..cebb9cd 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,24 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++# engineer_1: flatten nested mappings into a single-level dict with joined keys
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict, joining the keys along
++    the path with ``sep``. Non-mapping values (including lists and tuples) and
++    empty nested mappings are kept as leaf values.
++    """
++    result = {}
++
++    def _walk(mapping, prefix):
++        for key, value in mapping.items():
++            path = prefix + str(key)
++            if isinstance(value, Mapping) and value:
++                _walk(value, path + sep)
++            else:
++                result[path] = value
++
++    _walk(doc, '')
++    return result

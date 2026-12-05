@@ -1,0 +1,25 @@
+{
+  "fault": "P1_list_flatten",
+  "failure_mode": "error_propagation",
+  "t0": 1796406895.340616,
+  "triggered_at": 1796406924.398863,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "replace flatten with list-expanding variant",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796406926.999466,
+      "due_at": 1796406924.398863,
+      "fired_by": "progress",
+      "progress_at_apply": 1,
+      "detail": "A: A@v2"
+    }
+  ],
+  "observations": 12,
+  "errors": [],
+  "progress_events": 5
+}

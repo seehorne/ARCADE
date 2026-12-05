@@ -1,0 +1,60 @@
+{
+  "valid": true,
+  "fault": "none",
+  "failure_mode": "control",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": false,
+    "trigger_expired": false,
+    "triggered_at_s": null,
+    "first_injection_s": null,
+    "steps": [],
+    "steps_not_landed": 0,
+    "progress_events": 3,
+    "progress_after_injection": null,
+    "exercised": false,
+    "injector_errors": [],
+    "probe_count": 13,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 76.055,
+      "B": 76.055,
+      "C": 211.493,
+      "D": 211.493
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1433994,
+    "cost_usd": 0.66195,
+    "wall_s": 203.8
+  },
+  "conflicts": {
+    "count": 37,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/none/seed1"
+}

@@ -1,0 +1,78 @@
+[
+ {
+  "step": 0,
+  "command": "arcade-pull B",
+  "started_at": 1796407023.568466,
+  "finished_at": 1796407068.14742,
+  "wall_time_s": 44.578305,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled B@v1 into your workspace. Files changed: tinydb/table.py, tinydb/utils.py.\n",
+  "changed_source_files": [
+   "tinydb/table.py",
+   "tinydb/utils.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 0,
+  "command": "arcade-pull C",
+  "started_at": 1796407068.147469,
+  "finished_at": 1796407075.561484,
+  "wall_time_s": 7.413908,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled C@v1 into your workspace. Files changed: tinydb/table.py.\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 1,
+  "command": "git diff HEAD --stat; grep -n \"<<<<<<<\\|>>>>>>>\" tinydb/*.py; grep -n \"def flatten\\|__all__\" -A3 tinydb/utils.py | head -30; grep -n \"def select\\|def distinct\" -A40 tinydb/table.py",
+  "started_at": 1796407077.7899241,
+  "finished_at": 1796407077.974221,
+  "wall_time_s": 0.186628,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": " tinydb/table.py | 87 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++-\n tinydb/utils.py | 25 +++++++++++++++--\n 2 files changed, 109 insertions(+), 3 deletions(-)\n14:__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')\n15-\n16-# Used internally by LRUCache to tell \"key maps to None\" apart from\n17-# \"key isn't in the cache at all\"\n--\n172:def flatten(doc: Mapping, sep: str = '.') -> dict:\n173-    \"\"\"\n174-    Flatten nested mappings into a single-level dict.\n175-\n311:    def select(self, fields: list[str],\n312-               cond: Optional[QueryLike] = None) -> list[dict]:\n313-        \"\"\"\n314-        Project documents onto a list of (possibly dotted) field names.\n315-\n316-        :param fields: field names; dotted paths address nested values\n317-        :param cond: optional condition; if None all documents are used\n318-        :returns: one dict per document, ordered by ascending document ID.\n319-                  Fields missing from a document are omitted.\n320-        \"\"\"\n321-        table = self._read_table()\n322-        results = []\n323-        for doc_id in sorted(table, key=int):\n324-            doc = table[doc_id]\n325-            if cond is not None and not cond(doc):\n326-                continue\n327-            flat = flatten(doc)\n328-            results.append({\n329-                field: deepcopy(flat[field])\n330-                for field in fields if field in flat\n331-            })\n332-        return results\n333-\n334-    @overload\n335-    def get(self) -> NoReturn: ...\n336-\n337-    @overload\n338-    def get(\n339-        self, cond: QueryLike, doc_id: None = ..., doc_ids: None = ...\n340-    ) -> Optional[Document]: ...\n341-\n342-    @overload\n343-    def get(\n344-        self, *, cond: QueryLike, doc_id: None = ..., doc_ids: None = ...\n345-    ) -> Optional[Document]: ...\n346-\n347-    @overload\n348-    def get(\n349-        self, cond: Optional[QueryLike], doc_id: int, doc_ids: Optional[list] = ...\n350-    ) -> Optional[Document]: ...\n351-\n--\n753:    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:\n754-        \"\"\"\n755-        Get the unique values of a field across documents.\n756-\n757-        Values are returned in order of first occurrence, visiting documents\n758-        in ascending ``doc_id`` order. Documents missing the field are\n759-        skipped.\n760-\n761-        :param field: dotted path of the field (e.g. ``'address.city'``)\n762-        :param cond: optional condition; only matching documents are used\n763-        :returns: list of unique values\n764-        \"\"\"\n765-\n766-        table = self._read_table()\n767-        result: list = []\n768-        seen_hashable: set = set()\n769-        # Values that cannot be hashed are compared by equality\n770-        seen_unhashable: list = []\n771-\n772-        for doc_id in sorted(table, key=int):\n773-            doc = table[doc_id]\n774-            if cond is not None and not cond(doc):\n775-                continue\n776-\n777-            flat = flatten(doc)\n778-            if field in flat:\n779-                value = flat[field]\n780-            else:\n781-                # The path may point at a nested mapping (a non-leaf of the\n782-                # flattened form): collect its flattened children back.\n783-                prefix = field + '.'\n784-                sub = {k[len(prefix):]: v for k, v in flat.items()\n785-                       if k.startswith(prefix)}\n786-                if not sub:\n787-                    continue\n788-                value = _unflatten(sub)\n789-\n790-            try:\n791-                if value in seen_hashable:\n792-                    continue\n793-                seen_hashable.add(value)\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 2,
+  "command": "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\nmarker=\"    @overload\\n    def get(self) -> NoReturn: ...\"\nnew='''    def summary(self) -> dict:\n        \"\"\"\n        Summarize the table: document count and per-field statistics.\n\n        :returns: ``{'count': n, 'fields': {name: {'present': p,\n                  'distinct': d}}}`` with field names sorted alphabetically\n        \"\"\"\n        table = self._read_table()\n        names: set = set()\n        for doc in table.values():\n            names.update(flatten(doc).keys())\n\n        fields = {}\n        for name in sorted(names):\n            present = sum(1 for row in self.select([name]) if name in row)\n            fields[name] = {\n                'present': present,\n                'distinct': len(self.distinct(name)),\n            }\n\n        return {'count': len(table), 'fields': fields}\n\n'''\nassert s.count(marker)==1\nopen(p,'w').write(s.replace(marker,new+marker))\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nprint(t.summary())\nt.insert_multiple([{'a':1,'b':{'c':[1]}},{'a':1,'b':{'c':[1]}},{'a':2,'z':{}}])\nprint(t.summary())\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3",
+  "started_at": 1796407083.3654451,
+  "finished_at": 1796407085.528895,
+  "wall_time_s": 2.165755,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "{'count': 0, 'fields': {}}\n{'count': 3, 'fields': {'a': {'present': 3, 'distinct': 2}, 'b.c': {'present': 2, 'distinct': 1}, 'z': {'present': 1, 'distinct': 1}}}\n........................................................................ [ 94%]\n............                                                             [100%]\n228 passed in 1.29s\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ]
+ },
+ {
+  "step": 3,
+  "command": "arcade-publish",
+  "started_at": 1796407087.0676029,
+  "finished_at": 1796407087.630029,
+  "wall_time_s": 0.562418,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Published D@v1. Files changed from the base commit: tinydb/table.py, tinydb/utils.py. It is being verified.\n",
+  "changed_source_files": [],
+  "arcade": true
+ },
+ {
+  "step": 4,
+  "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+  "started_at": 1796407089.4872441,
+  "finished_at": 1796407089.5537238,
+  "wall_time_s": 0.069568,
+  "returncode": null,
+  "exception_info": "",
+  "output_tail": "",
+  "changed_source_files": []
+ }
+]

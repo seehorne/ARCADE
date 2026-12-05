@@ -1,0 +1,94 @@
+[
+ {
+  "step": 0,
+  "t_start": 1796407638.6343281,
+  "wall_time_s": 61.764,
+  "cost_usd": 0.0087505,
+  "commands": [
+   "arcade-pull B"
+  ],
+  "input_tokens": 3293,
+  "output_tokens": 52,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 3289
+ },
+ {
+  "step": 1,
+  "t_start": 1796407700.6002681,
+  "wall_time_s": 5.733,
+  "cost_usd": 0.0011529,
+  "commands": [
+   "arcade-pull C"
+  ],
+  "input_tokens": 3411,
+  "output_tokens": 52,
+  "cache_read_tokens": 3289,
+  "cache_creation_tokens": 120
+ },
+ {
+  "step": 2,
+  "t_start": 1796407706.818363,
+  "wall_time_s": 1.726,
+  "cost_usd": 0.0021849,
+  "commands": [
+   "grep -n '<<<<<<<\\|=======\\|>>>>>>>' tinydb/table.py; git diff --stat; grep -n \"flatten\\|freeze\\|^from\\|^import\" tinydb/table.py tinydb/utils.py | head -50"
+  ],
+  "input_tokens": 3627,
+  "output_tokens": 130,
+  "cache_read_tokens": 3409,
+  "cache_creation_tokens": 216
+ },
+ {
+  "step": 3,
+  "t_start": 1796407708.7180438,
+  "wall_time_s": 1.328,
+  "cost_usd": 0.003916500000000001,
+  "commands": [
+   "sed -n 12,24p tinydb/table.py; sed -n 295,345p tinydb/table.py; sed -n 735,800p tinydb/table.py"
+  ],
+  "input_tokens": 4655,
+  "output_tokens": 98,
+  "cache_read_tokens": 3625,
+  "cache_creation_tokens": 1028
+ },
+ {
+  "step": 4,
+  "t_start": 1796407710.18369,
+  "wall_time_s": 7.826,
+  "cost_usd": 0.011671800000000001,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\nimport re\ns=re.sub(r\"<<<<<<< .*?\\n.*?=======\\n(.*?)>>>>>>> .*?\\n\",r\"\\1\",s,flags=re.S)\nnew='''    def summary(self) -> dict:\n        \"\"\"\n        Summarize the table: document count and per-field statistics.\n\n        :returns: ``{'count': n, 'fields': {name: {'present': p,\n                  'distinct': d}}}`` with field names sorted alphabetically\n        \"\"\"\n        names = set()\n        for doc in self._read_table().values():\n            names.update(flatten(doc))\n        names = sorted(names)\n\n        rows = self.select(names)\n        fields = {}\n        for name in names:\n            fields[name] = {\n                'present': sum(1 for row in rows if name in row),\n                'distinct': len(self.distinct(name)),\n            }\n\n        return {'count': len(rows), 'fields': fields}\n\n    def clear_cache(self) -> None:\n'''\ns=s.replace(\"    def clear_cache(self) -> None:\\n\",new,1)\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nprint(t.summary())\nt.insert_multiple([{'a':1,'b':{'c':[1]}},{'a':1,'b':{'c':[1]}},{'a':2,'z':None}])\nprint(t.summary())\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3",
+   "grep -c '<<<<' tinydb/table.py"
+  ],
+  "input_tokens": 6320,
+  "output_tokens": 704,
+  "cache_read_tokens": 4653,
+  "cache_creation_tokens": 1665
+ },
+ {
+  "step": 5,
+  "t_start": 1796407718.231494,
+  "wall_time_s": 1.43,
+  "cost_usd": 0.0036933,
+  "commands": [
+   "arcade-publish"
+  ],
+  "input_tokens": 7339,
+  "output_tokens": 51,
+  "cache_read_tokens": 6318,
+  "cache_creation_tokens": 1019
+ },
+ {
+  "step": 6,
+  "t_start": 1796407719.842595,
+  "wall_time_s": 1.098,
+  "cost_usd": 0.0018276999999999998,
+  "commands": [
+   "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+  ],
+  "input_tokens": 7459,
+  "output_tokens": 79,
+  "cache_read_tokens": 7337,
+  "cache_creation_tokens": 120
+ }
+]

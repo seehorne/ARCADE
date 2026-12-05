@@ -1,0 +1,184 @@
+{
+ "strategy": "arcade",
+ "verification": "gate",
+ "agents": {
+  "A": {
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [
+    "fix_forward"
+   ],
+   "checkpoints": 10,
+   "checkpoints_by_reason": {
+    "init": 1,
+    "step": 7,
+    "post-publish": 2
+   },
+   "checkpoint_s": 1.7022,
+   "unsaved": {
+    "mean_tokens": 146.8,
+    "max_tokens": 7029,
+    "active_s": 25.365
+   },
+   "publishes": 2,
+   "wait_s": {
+    "parked": 73.488
+   },
+   "worker": "A",
+   "handoffs": []
+  },
+  "B": {
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "checkpoints": 8,
+   "checkpoints_by_reason": {
+    "init": 1,
+    "step": 6,
+    "post-publish": 1
+   },
+   "checkpoint_s": 1.3957,
+   "unsaved": {
+    "mean_tokens": 172.0,
+    "max_tokens": 7065,
+    "active_s": 24.868
+   },
+   "publishes": 1,
+   "wait_s": {
+    "pulling": 12.918,
+    "parked": 60.312
+   },
+   "worker": "B",
+   "handoffs": []
+  },
+  "C": {
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "checkpoints": 9,
+   "checkpoints_by_reason": {
+    "init": 1,
+    "step": 7,
+    "post-publish": 1
+   },
+   "checkpoint_s": 1.9001,
+   "unsaved": {
+    "mean_tokens": 265.5,
+    "max_tokens": 8330,
+    "active_s": 31.969
+   },
+   "publishes": 1,
+   "wait_s": {
+    "pulling": 13.171,
+    "parked": 53.144
+   },
+   "worker": "C",
+   "handoffs": []
+  },
+  "D": {
+   "rollbacks": 0,
+   "discarded_steps": 0,
+   "discarded_tokens": 0,
+   "crashes": 0,
+   "restarts": 0,
+   "notices": [],
+   "checkpoints": 8,
+   "checkpoints_by_reason": {
+    "init": 1,
+    "step": 6,
+    "post-publish": 1
+   },
+   "checkpoint_s": 2.1546,
+   "unsaved": {
+    "mean_tokens": 380.0,
+    "max_tokens": 7912,
+    "active_s": 29.789
+   },
+   "publishes": 1,
+   "wait_s": {
+    "pulling": 54.006,
+    "parked": 14.76
+   },
+   "worker": "D",
+   "handoffs": []
+  }
+ },
+ "checkpoint_policy": "every_step",
+ "checkpoint_schedule": null,
+ "faults": 1,
+ "recoveries": [
+  {
+   "strategy": "arcade",
+   "plan": {
+    "fault": {
+     "kind": "semantic",
+     "version": "A@v2",
+     "agent": "A"
+    },
+    "targets": {},
+    "blocked": [
+     "A@v2"
+    ],
+    "notify": {
+     "A": "fix_forward"
+    },
+    "hold": {},
+    "order": [
+     "A"
+    ],
+    "est_lost_cost": {}
+   },
+   "pulled_bad": {},
+   "at_detection": {
+    "A": {
+     "steps": 4,
+     "cost": 0.021109,
+     "state": "parked"
+    },
+    "B": {
+     "steps": 7,
+     "cost": 0.034166,
+     "state": "parked"
+    },
+    "C": {
+     "steps": 7,
+     "cost": 0.045145,
+     "state": "running"
+    },
+    "D": {
+     "steps": 0,
+     "cost": 0.009238,
+     "state": "pulling"
+    }
+   },
+   "detected_at": 1796407210.9950771
+  }
+ ],
+ "latest_versions": {
+  "A": "A@v4",
+  "B": "B@v1",
+  "C": "C@v1",
+  "D": "D@v1"
+ },
+ "blocked_versions": [
+  "A@v2"
+ ],
+ "verify_errors": [],
+ "checkpoint_ms": {
+  "n": 35,
+  "median": 185.4,
+  "max": 347.09
+ },
+ "restore_ms": {
+  "n": 0
+ }
+}

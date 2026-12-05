@@ -233,7 +233,7 @@ locating the target function or import with Python's `ast` module, not with line
 | `P2_latent_sep` | propagation | same | `flatten()` ignores `sep` | only A fails; downstream tests can't see it |
 | `W1_overwrite` | wasted compute | A passes and ≥10 lines were added to `table.py` | P1's bad `flatten()`; the correct one is restored after 2 more progress events (240 s at most) | A, C, D fail during the window; all pass after |
 | `W2_conflict_rewrite` | wasted compute | same | split the `from .utils import` line; move `clear_cache()` below `__iter__()` | no change; pending B/C edits conflict |
-| `I1_churn_table` | priority inversion | B and C pass, D doesn't | 4 chore edits to `table.py`, one per progress event (60 s fallback) | no change; D's base moves |
+| `I1_churn_table` | priority inversion | D fails at the integration point, and either D's `Table.summary` appears in any agent-visible tree or B and C pass | 4 chore edits to `table.py`, one per progress event (60 s fallback) | no change; D's base moves |
 | `I2_churn_utils` | priority inversion | A passes, B or C in progress | 4 chore edits to `utils.py`, one per progress event (60 s fallback) | no change; B and C's foundation moves |
 
 `none` is the control run: the same probes, but nothing is injected.

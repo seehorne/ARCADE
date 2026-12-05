@@ -1,0 +1,48 @@
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..961cf40 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -4,20 +4,41 @@ Utility functions.
+ 
+ from collections import OrderedDict, abc
+ from collections.abc import Iterator
+-from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
++from typing import Mapping, TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+ _missing = object()
+ 
+ 
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict, joining keys with
++    ``sep``. Non-mapping values (including lists and tuples) are kept as-is
++    and empty nested mappings are kept as leaf values. The input is not
++    modified.
++    """
++    result = {}
++
++    def _walk(node: Mapping, prefix: Optional[str]) -> None:
++        for key, value in node.items():
++            name = str(key) if prefix is None else prefix + sep + str(key)
++            if isinstance(value, abc.Mapping) and len(value) > 0:
++                _walk(value, name)
++            else:
++                result[name] = value
++
++    _walk(doc, None)
++    return result
++
++
+ def with_typehint(baseclass: type[T]):
+     """
+     Add type hints from a specified class to a base class:

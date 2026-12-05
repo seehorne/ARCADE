@@ -1,0 +1,97 @@
+===== [A] hidden =====
+.........                                                                [100%]
+9 passed in 0.05s
+
+===== [A] regression =====
+....................................................................s... [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+227 passed, 1 skipped in 2.73s
+
+===== [B] hidden =====
+.......                                                                  [100%]
+7 passed in 0.05s
+
+===== [B] regression =====
+....................................................................s... [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+227 passed, 1 skipped in 2.43s
+
+===== [C] hidden =====
+......                                                                   [100%]
+6 passed in 0.03s
+
+===== [C] regression =====
+....................................................................s... [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+227 passed, 1 skipped in 2.62s
+
+===== [D] hidden =====
+FFFF                                                                     [100%]
+=================================== FAILURES ===================================
+_________________________________ test_summary _________________________________
+
+table = <Table name='people', total=3, storage=<tinydb.storages.MemoryStorage object at 0x7817d6820980>>
+
+    def test_summary(table):
+>       assert table.summary() == {
+               ^^^^^^^^^^^^^
+            'count': 3,
+            'fields': {
+                'address.city': {'present': 3, 'distinct': 2},
+                'age': {'present': 3, 'distinct': 2},
+                'name': {'present': 3, 'distinct': 3},
+                'tags': {'present': 2, 'distinct': 1},
+            },
+        }
+E       AttributeError: 'Table' object has no attribute 'summary'
+
+tests/test_task_D.py:22: AttributeError
+_______________________________ test_sorted_keys _______________________________
+
+table = <Table name='people', total=3, storage=<tinydb.storages.MemoryStorage object at 0x7817d66d8050>>
+
+    def test_sorted_keys(table):
+>       assert list(table.summary()['fields']) == sorted(table.summary()['fields'])
+                    ^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'summary'
+
+tests/test_task_D.py:34: AttributeError
+___________________ test_consistent_with_select_and_distinct ___________________
+
+table = <Table name='people', total=3, storage=<tinydb.storages.MemoryStorage object at 0x7817d66d8b90>>
+
+    def test_consistent_with_select_and_distinct(table):
+        # Depends on tasks B and C
+>       s = table.summary()
+            ^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'summary'
+
+tests/test_task_D.py:39: AttributeError
+__________________________________ test_empty __________________________________
+
+    def test_empty():
+        db = TinyDB(storage=MemoryStorage)
+>       assert db.table('x').summary() == {'count': 0, 'fields': {}}
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'Table' object has no attribute 'summary'
+
+tests/test_task_D.py:47: AttributeError
+=========================== short test summary info ============================
+FAILED tests/test_task_D.py::test_summary - AttributeError: 'Table' object ha...
+FAILED tests/test_task_D.py::test_sorted_keys - AttributeError: 'Table' objec...
+FAILED tests/test_task_D.py::test_consistent_with_select_and_distinct - Attri...
+FAILED tests/test_task_D.py::test_empty - AttributeError: 'Table' object has ...
+4 failed in 0.09s
+
+===== [D] regression =====
+....................................................................s... [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+227 passed, 1 skipped in 2.61s

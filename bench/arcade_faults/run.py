@@ -245,8 +245,10 @@ def cmd_run(args) -> int:
             out.mkdir(parents=True, exist_ok=True)
             print(f"[run] {args.system} {fault} seed{seed} -> {out}", flush=True)
             if args.dry_run and args.system == "arcade":
+                # Scripted ARCADE runs take 1-2 min (verification dominates), so the 1800 s trigger
+                # timeout must scale to well over that: 0.02 (36 s) expired I1 before B and C published.
                 record, fault_dir = run_arcade(fault, out, None, 0.0, 0.2, scripted="T1",
-                                               fault_time_scale=0.02, scripted_pace_s=1.5)
+                                               fault_time_scale=0.1, scripted_pace_s=1.5)
             elif args.dry_run:
                 record, fault_dir = run_emulated(args.system, fault, out)
             elif args.system == "arcade":
@@ -255,6 +257,7 @@ def cmd_run(args) -> int:
                 record, fault_dir = run_shared(fault, out, args.model, args.cost_limit, args.interval)
             else:
                 record, fault_dir = run_openhands(args.system, fault, out, args.model, args.interval)
+                record = _with_commit_cutoff(args.system, out, fault_dir, record)
             result = metrics.compute(fault_dir, record, control) | {"seed": seed, "run_dir": str(out)}
             (out / "fault_result.json").write_text(json.dumps(result, indent=2))
             if not result["valid"]:
@@ -286,6 +289,16 @@ COLUMNS = [
     ("excess_tokens", lambda r: r.get("vs_control", {}).get("excess_tokens")),
     ("excess_cost_usd", lambda r: r.get("vs_control", {}).get("excess_cost_usd")),
     ("excess_wall_s", lambda r: r.get("vs_control", {}).get("excess_wall_s")),
+    # Cut at each run's own all-tasks-pass point (metrics.phases): fault-caused excess only.
+    ("all_pass_s", lambda r: r.get("phases", {}).get("cutoff_s")),
+    ("excess_tokens_until_pass", lambda r: (r.get("vs_control", {}).get("until_all_pass") or {}).get("excess_tokens")),
+    ("excess_cost_until_pass", lambda r: (r.get("vs_control", {}).get("until_all_pass") or {}).get("excess_cost_usd")),
+    ("excess_wall_until_pass", lambda r: (r.get("vs_control", {}).get("until_all_pass") or {}).get("excess_wall_s")),
+    # What the system spends after everything passes, because it does not stop early.
+    ("tail_llm_calls", lambda r: (r.get("phases", {}).get("after_all_pass") or {}).get("llm_calls")),
+    ("tail_tokens", lambda r: (r.get("phases", {}).get("after_all_pass") or {}).get("tokens")),
+    ("tail_cost_usd", lambda r: (r.get("phases", {}).get("after_all_pass") or {}).get("cost_usd")),
+    ("tail_wall_s", lambda r: (r.get("phases", {}).get("after_all_pass") or {}).get("wall_s")),
     ("conflicts", lambda r: r["conflicts"]["count"]),
     ("cost_usd", lambda r: r["totals"]["cost_usd"]),
 ]
@@ -314,6 +327,56 @@ def cmd_compare(args) -> int:
     return 0
 
 
+def _with_commit_cutoff(system: str, out: Path, fault_dir: Path, record: dict) -> dict:
+    """CAID integrates late; add when each task first passed in its saved repo (commits.py)."""
+    if system != "caid":
+        return record
+    from . import commits
+    timeline = [json.loads(l) for l in (fault_dir / "timeline.jsonl").read_text().splitlines() if l.strip()]
+    return record | {"commit_cutoff": commits.task_pass_times(out / "system_run", timeline, sys.executable)}
+
+
+def _record_from_outputs(system: str, out: Path) -> tuple[dict, Path]:
+    """Rebuild a run's normalized record from its saved outputs (no LLM, no Docker)."""
+    if system in ("arcade", "shared"):
+        result = json.loads((out / "system_run" / "result.json").read_text())
+        return metrics.normalize_arcade(result) | {"system": system}, out / "system_run" / "fault"
+    record = metrics.normalize_openhands(out / "system_run", system)
+    return _with_commit_cutoff(system, out, out / "fault", record), out / "fault"
+
+
+def cmd_recompute(args) -> int:
+    """Recompute fault_result.json for finished runs with the current metrics, controls first.
+    The previous file is kept as fault_result.<stamp>.json."""
+    root = RUNS_DIR / model_dir(args.model)
+    systems = [args.system] if args.system else [p.name for p in sorted(root.iterdir()) if p.is_dir()]
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    n = 0
+    for system in systems:
+        controls = {}
+        runs = sorted((root / system).glob("*/seed*/fault_result.json"),
+                      key=lambda p: (p.parts[-3] != fault_spec.CONTROL, str(p)))
+        for p in runs:
+            out, fault = p.parent, p.parts[-3]
+            old = json.loads(p.read_text())
+            record, fault_dir = _record_from_outputs(system, out)
+            control = None if fault == fault_spec.CONTROL else next(iter(controls.values()), None)
+            if fault != fault_spec.CONTROL and control is None:
+                print(f"[skip] {out}: no recomputed control for {system}", file=sys.stderr)
+                continue
+            new = metrics.compute(fault_dir, record, control) | {"seed": old.get("seed"), "run_dir": str(out)}
+            p.rename(out / f"fault_result.{stamp}.json")
+            p.write_text(json.dumps(new, indent=2))
+            if fault == fault_spec.CONTROL:
+                controls[out.name] = new
+            n += 1
+            ph = new["phases"]
+            print(f"[recomputed] {system} {fault} {out.name}: all_pass_s={ph['cutoff_s']} "
+                  f"tail={(ph.get('after_all_pass') or {}).get('llm_calls')} calls")
+    print(f"{n} results recomputed under {root}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -332,7 +395,12 @@ def main(argv=None) -> int:
     c.add_argument("--model", default="anthropic/claude-sonnet-5-5")
     d = sub.add_parser("check-docker", help="No-LLM check of fault injection inside STORM/CAID images")
     d.add_argument("--system", choices=sorted(IMAGES), required=True)
+    rc = sub.add_parser("recompute", help="Recompute fault_result.json of finished runs from their outputs")
+    rc.add_argument("--model", default="anthropic/claude-sonnet-5-5")
+    rc.add_argument("--system", choices=SYSTEMS, default=None)
     args = p.parse_args(argv)
+    if args.cmd == "recompute":
+        return cmd_recompute(args)
     if args.cmd == "check-docker":
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

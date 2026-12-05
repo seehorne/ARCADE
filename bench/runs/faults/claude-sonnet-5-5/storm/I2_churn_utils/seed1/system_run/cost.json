@@ -1,0 +1,114 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "manager": {
+    "cost": 0.206041,
+    "prompt_tokens": 424262,
+    "completion_tokens": 8481,
+    "total_tokens": 432743,
+    "duration": 60.505151000000005,
+    "operations": {
+      "analysis": {
+        "cost": 0.05862780000000001,
+        "tokens": 33641,
+        "duration": 14.50439
+      },
+      "delegation": {
+        "cost": 0.028511400000000006,
+        "tokens": 39405,
+        "duration": 12.577526
+      },
+      "assign_task": {
+        "cost": 0.0607332,
+        "tokens": 195849,
+        "duration": 24.410298
+      },
+      "review": {
+        "cost": 0.0,
+        "tokens": 0,
+        "duration": 0.0
+      },
+      "final_review": {
+        "cost": 0.02603749999999999,
+        "tokens": 96081,
+        "duration": 9.012937
+      },
+      "exploration": {
+        "cost": 0.032131099999999996,
+        "tokens": 67767,
+        "duration": 13.826251
+      }
+    }
+  },
+  "subagents": {
+    "engineer_1": {
+      "cost": 0.14695670000000002,
+      "prompt_tokens": 246157,
+      "completion_tokens": 5853,
+      "total_tokens": 252010,
+      "iterations_total": 13,
+      "max_iterations_per_task": 80,
+      "duration": 73.428698,
+      "tasks_completed": 2,
+      "tasks_successful": 2,
+      "tasks": [
+        {
+          "round": 1,
+          "task_id": "feature-A-flatten",
+          "actual_iterations": 6,
+          "cost": 0.0683459,
+          "duration": 25.908535,
+          "success": true,
+          "file_path": "tinydb/utils.py"
+        },
+        {
+          "round": 2,
+          "task_id": "feature-C-distinct",
+          "actual_iterations": 7,
+          "cost": 0.07861080000000002,
+          "duration": 47.520163,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        }
+      ]
+    },
+    "engineer_2": {
+      "cost": 0.18569489999999997,
+      "prompt_tokens": 423363,
+      "completion_tokens": 7004,
+      "total_tokens": 430367,
+      "iterations_total": 19,
+      "max_iterations_per_task": 80,
+      "duration": 98.216718,
+      "tasks_completed": 2,
+      "tasks_successful": 2,
+      "tasks": [
+        {
+          "round": 1,
+          "task_id": "feature-B-select",
+          "actual_iterations": 8,
+          "cost": 0.0896736,
+          "duration": 39.225162,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 2,
+          "task_id": "feature-D-summary",
+          "actual_iterations": 11,
+          "cost": 0.09602129999999996,
+          "duration": 58.991556,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        }
+      ]
+    }
+  },
+  "total": {
+    "cost": 0.5386926,
+    "prompt_tokens": 1093782,
+    "completion_tokens": 21338,
+    "total_tokens": 1115120,
+    "duration": 232.15056700000002,
+    "wall_clock_duration": 152.033393
+  }
+}

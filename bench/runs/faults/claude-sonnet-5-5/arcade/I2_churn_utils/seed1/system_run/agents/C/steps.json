@@ -1,0 +1,94 @@
+[
+ {
+  "step": 0,
+  "t_start": 1796407637.4958878,
+  "wall_time_s": 30.65,
+  "cost_usd": 0.007238000000000001,
+  "commands": [
+   "arcade-pull A"
+  ],
+  "input_tokens": 2688,
+  "output_tokens": 52,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 2684
+ },
+ {
+  "step": 1,
+  "t_start": 1796407669.254505,
+  "wall_time_s": 2.225,
+  "cost_usd": 0.0018099000000000001,
+  "commands": [
+   "grep -n \"def flatten\" -A25 tinydb/utils.py; grep -n \"^def freeze\" -A20 tinydb/utils.py; grep -n \"^import\\|^from\\|def search\\|def all\\|def count\" tinydb/table.py"
+  ],
+  "input_tokens": 2797,
+  "output_tokens": 126,
+  "cache_read_tokens": 2684,
+  "cache_creation_tokens": 111
+ },
+ {
+  "step": 2,
+  "t_start": 1796407671.724556,
+  "wall_time_s": 4.901,
+  "cost_usd": 0.007371,
+  "commands": [
+   "sed -n 225,300p tinydb/table.py; sed -n 700,730p tinydb/table.py",
+   "grep -n \"_read_table\\|def __iter__\" -A12 tinydb/table.py | sed -n 1,60p"
+  ],
+  "input_tokens": 3912,
+  "output_tokens": 430,
+  "cache_read_tokens": 2795,
+  "cache_creation_tokens": 1115
+ },
+ {
+  "step": 3,
+  "t_start": 1796407676.838422,
+  "wall_time_s": 5.297,
+  "cost_usd": 0.013802500000000002,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\ns=s.replace(\"from .utils import LRUCache\",\"from .utils import LRUCache, flatten, freeze\",1)\nnew='''    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:\n        \"\"\"\n        Get the unique values of a field across documents.\n\n        :param field: dotted path of the field (e.g. ``'address.city'``)\n        :param cond: optional condition; only matching documents are used\n        :returns: list of unique values in order of first occurrence\n                  (ascending document ID order)\n        \"\"\"\n\n        table = self._read_table()\n        result: list = []\n        # Buckets keyed by hash of the frozen value; equality decides identity\n        seen: dict = {}\n\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n\n            if cond is not None and not cond(doc):\n                continue\n\n            flat = flatten(doc)\n            if field not in flat:\n                continue\n\n            value = flat[field]\n            try:\n                key = hash(freeze(value))\n            except TypeError:\n                key = None\n\n            bucket = seen.setdefault(key, [])\n            if any(type(v) is type(value) and v == value or\n                   (type(v) is not type(value) and v == value\n                    and not isinstance(v, (list, tuple)) and\n                    not isinstance(value, (list, tuple)))\n                   for v in bucket):\n                continue\n\n            bucket.append(value)\n            result.append(value)\n\n        return result\n\n    def clear_cache(self) -> None:'''\ns=s.replace(\"    def clear_cache(self) -> None:\",new,1)\nopen(p,'w').write(s)\nEOF\ngrep -n \"Optional\" tinydb/table.py | head -3"
+  ],
+  "input_tokens": 6583,
+  "output_tokens": 673,
+  "cache_read_tokens": 3910,
+  "cache_creation_tokens": 2671
+ },
+ {
+  "step": 4,
+  "t_start": 1796407682.684024,
+  "wall_time_s": 9.019,
+  "cost_usd": 0.007412100000000001,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\na=s.index(\"            if any(type(v)\")\nb=s.index(\"                continue\",a)\ns=s[:a]+\"            if any(v == value for v in bucket):\\n\"+s[b:]\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB, where\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nt.insert_multiple([{'a':[1,2],'b':{'c':1}},{'a':[1,2],'b':{'c':2}},{'a':{'x':[1]}},{'z':1},{'a':{'x':[1]},'b':{'c':1}},{'a':(1,2)}])\nprint(t.distinct('a'),t.distinct('b.c'),t.distinct('b.c',where('a')==[1,2]),t.distinct('q'))\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3"
+  ],
+  "input_tokens": 7331,
+  "output_tokens": 488,
+  "cache_read_tokens": 6581,
+  "cache_creation_tokens": 748
+ },
+ {
+  "step": 5,
+  "t_start": 1796407692.096619,
+  "wall_time_s": 2.525,
+  "cost_usd": 0.0034819000000000004,
+  "commands": [
+   "arcade-publish"
+  ],
+  "input_tokens": 7929,
+  "output_tokens": 125,
+  "cache_read_tokens": 7329,
+  "cache_creation_tokens": 598
+ },
+ {
+  "step": 6,
+  "t_start": 1796407694.882935,
+  "wall_time_s": 1.542,
+  "cost_usd": 0.0020717,
+  "commands": [
+   "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+  ],
+  "input_tokens": 8123,
+  "output_tokens": 79,
+  "cache_read_tokens": 7927,
+  "cache_creation_tokens": 194
+ }
+]

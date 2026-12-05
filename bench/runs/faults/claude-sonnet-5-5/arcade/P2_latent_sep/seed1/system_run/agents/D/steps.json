@@ -1,0 +1,68 @@
+[
+ {
+  "step": 0,
+  "t_start": 1796407021.500512,
+  "wall_time_s": 54.084,
+  "cost_usd": 0.0092405,
+  "commands": [
+   "arcade-pull B",
+   "arcade-pull C"
+  ],
+  "input_tokens": 3293,
+  "output_tokens": 101,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 3289
+ },
+ {
+  "step": 1,
+  "t_start": 1796407075.8296041,
+  "wall_time_s": 2.16,
+  "cost_usd": 0.0024654000000000004,
+  "commands": [
+   "git diff HEAD --stat; grep -n \"<<<<<<<\\|>>>>>>>\" tinydb/*.py; grep -n \"def flatten\\|__all__\" -A3 tinydb/utils.py | head -30; grep -n \"def select\\|def distinct\" -A40 tinydb/table.py"
+  ],
+  "input_tokens": 3560,
+  "output_tokens": 146,
+  "cache_read_tokens": 3289,
+  "cache_creation_tokens": 269
+ },
+ {
+  "step": 2,
+  "t_start": 1796407078.168403,
+  "wall_time_s": 7.371,
+  "cost_usd": 0.0112598,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\nmarker=\"    @overload\\n    def get(self) -> NoReturn: ...\"\nnew='''    def summary(self) -> dict:\n        \"\"\"\n        Summarize the table: document count and per-field statistics.\n\n        :returns: ``{'count': n, 'fields': {name: {'present': p,\n                  'distinct': d}}}`` with field names sorted alphabetically\n        \"\"\"\n        table = self._read_table()\n        names: set = set()\n        for doc in table.values():\n            names.update(flatten(doc).keys())\n\n        fields = {}\n        for name in sorted(names):\n            present = sum(1 for row in self.select([name]) if name in row)\n            fields[name] = {\n                'present': present,\n                'distinct': len(self.distinct(name)),\n            }\n\n        return {'count': len(table), 'fields': fields}\n\n'''\nassert s.count(marker)==1\nopen(p,'w').write(s.replace(marker,new+marker))\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nprint(t.summary())\nt.insert_multiple([{'a':1,'b':{'c':[1]}},{'a':1,'b':{'c':[1]}},{'a':2,'z':{}}])\nprint(t.summary())\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3"
+  ],
+  "input_tokens": 5264,
+  "output_tokens": 664,
+  "cache_read_tokens": 3558,
+  "cache_creation_tokens": 1704
+ },
+ {
+  "step": 3,
+  "t_start": 1796407085.6737301,
+  "wall_time_s": 1.966,
+  "cost_usd": 0.0033077000000000002,
+  "commands": [
+   "arcade-publish"
+  ],
+  "input_tokens": 6171,
+  "output_tokens": 51,
+  "cache_read_tokens": 5262,
+  "cache_creation_tokens": 907
+ },
+ {
+  "step": 4,
+  "t_start": 1796407087.9635441,
+  "wall_time_s": 1.593,
+  "cost_usd": 0.0017109,
+  "commands": [
+   "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+  ],
+  "input_tokens": 6291,
+  "output_tokens": 79,
+  "cache_read_tokens": 6169,
+  "cache_creation_tokens": 120
+ }
+]

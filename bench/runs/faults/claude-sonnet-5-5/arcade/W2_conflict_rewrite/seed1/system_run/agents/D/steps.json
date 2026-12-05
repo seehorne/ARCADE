@@ -1,0 +1,120 @@
+[
+ {
+  "step": 0,
+  "t_start": 1796407326.37475,
+  "wall_time_s": 52.483,
+  "cost_usd": 0.009248000000000001,
+  "commands": [
+   "arcade-pull B",
+   "arcade-pull C"
+  ],
+  "input_tokens": 3296,
+  "output_tokens": 101,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 3292
+ },
+ {
+  "step": 1,
+  "t_start": 1796407378.9969962,
+  "wall_time_s": 2.042,
+  "cost_usd": 0.0026557000000000004,
+  "commands": [
+   "grep -n -E \"^(<<<<<<<|=======|>>>>>>>)\" tinydb/table.py; git diff --stat | tail -3; grep -n \"flatten\\|freeze\\|^from\\|^import\" tinydb/table.py tinydb/utils.py | head -40"
+  ],
+  "input_tokens": 3671,
+  "output_tokens": 138,
+  "cache_read_tokens": 3292,
+  "cache_creation_tokens": 377
+ },
+ {
+  "step": 2,
+  "t_start": 1796407381.1688519,
+  "wall_time_s": 1.882,
+  "cost_usd": 0.0042909,
+  "commands": [
+   "sed -n 10,30p tinydb/table.py; sed -n 235,300p tinydb/table.py; sed -n 735,800p tinydb/table.py"
+  ],
+  "input_tokens": 4847,
+  "output_tokens": 98,
+  "cache_read_tokens": 3669,
+  "cache_creation_tokens": 1176
+ },
+ {
+  "step": 3,
+  "t_start": 1796407383.22326,
+  "wall_time_s": 2.364,
+  "cost_usd": 0.007343500000000001,
+  "commands": [
+   "grep -n \"def clear_cache\\|def truncate\\|def count\" tinydb/table.py; git diff HEAD -- tinydb/table.py | head -80"
+  ],
+  "input_tokens": 6861,
+  "output_tokens": 182,
+  "cache_read_tokens": 4845,
+  "cache_creation_tokens": 2014
+ },
+ {
+  "step": 4,
+  "t_start": 1796407385.719483,
+  "wall_time_s": 2.588,
+  "cost_usd": 0.0063024,
+  "commands": [
+   "sed -n 780,830p tinydb/table.py; grep -n \"def _read_table\" -A25 tinydb/table.py"
+  ],
+  "input_tokens": 8346,
+  "output_tokens": 190,
+  "cache_read_tokens": 6859,
+  "cache_creation_tokens": 1485
+ },
+ {
+  "step": 5,
+  "t_start": 1796407388.624126,
+  "wall_time_s": 5.817,
+  "cost_usd": 0.010960899999999999,
+  "commands": [
+   "python - <<'EOF'\nimport re\np='tinydb/table.py'\ns=open(p).read()\ns=re.sub(r\"<<<<<<< \\w+\\nfrom \\.utils import \\(\\n    LRUCache,\\n    flatten,\\n\\)\\n=======\\n(from \\.utils import LRUCache, flatten, freeze\\n)>>>>>>> \\w+\\n\",r\"\\1\",s)\ns=re.sub(r\"<<<<<<< \\w+\\n=======\\n(    def distinct.*?        return values\\n)\\n    def clear_cache.*?self\\._query_cache\\.clear\\(\\)\\n\\n>>>>>>> \\w+\\n\",\n lambda m:m.group(1)+\"\"\"\n    def summary(self) -> dict:\n        \\\"\\\"\\\"\n        Summarize the table: document count and per-field statistics.\n\n        :returns: ``{'count': n, 'fields': {name: {'present': p,\n                  'distinct': d}}}`` with field names sorted alphabetically\n        \\\"\\\"\\\"\n        names = set()\n        for doc in self._read_table().values():\n            names.update(flatten(doc))\n\n        fields = {}\n        for name in sorted(names):\n            fields[name] = {\n                'present': len(self.select([name])) - sum(\n                    1 for r in self.select([name]) if not r),\n                'distinct': len(self.distinct(name)),\n            }\n\n        return {'count': len(self._read_table()), 'fields': fields}\n\n\"\"\",s,flags=re.S)\ns=s.replace(\"\"\"sorted(self._read_table().items(),\n                                  key=lambda item: item[0])\"\"\",\"\"\"sorted(self._read_table().items(),\n                                  key=lambda item: int(item[0]))\"\"\")\nopen(p,'w').write(s)\nEOF\ngrep -n \"<<<<\\|>>>>\\|====\" tinydb/table.py"
+  ],
+  "input_tokens": 9447,
+  "output_tokens": 737,
+  "cache_read_tokens": 8344,
+  "cache_creation_tokens": 1101
+ },
+ {
+  "step": 6,
+  "t_start": 1796407394.593537,
+  "wall_time_s": 5.382,
+  "cost_usd": 0.006333500000000001,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\ns=s.replace(\"\"\"                'present': len(self.select([name])) - sum(\n                    1 for r in self.select([name]) if not r),\n\"\"\",\"\"\"                'present': sum(1 for r in self.select([name]) if name in r),\n\"\"\")\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB\nfrom tinydb.storages import MemoryStorage\ndb=TinyDB(storage=MemoryStorage); t=db.table('t')\nprint(t.summary())\nfor i in range(12): t.insert({'a':i%3,'n':{'x':[1]}} if i%2 else {'b':1})\nprint(t.summary())\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3"
+  ],
+  "input_tokens": 10209,
+  "output_tokens": 348,
+  "cache_read_tokens": 9445,
+  "cache_creation_tokens": 762
+ },
+ {
+  "step": 7,
+  "t_start": 1796407400.105215,
+  "wall_time_s": 1.634,
+  "cost_usd": 0.0030122000000000005,
+  "commands": [
+   "arcade-publish"
+  ],
+  "input_tokens": 10800,
+  "output_tokens": 51,
+  "cache_read_tokens": 10207,
+  "cache_creation_tokens": 591
+ },
+ {
+  "step": 8,
+  "t_start": 1796407401.8747299,
+  "wall_time_s": 1.746,
+  "cost_usd": 0.0021738,
+  "commands": [
+   "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+  ],
+  "input_tokens": 10920,
+  "output_tokens": 79,
+  "cache_read_tokens": 10798,
+  "cache_creation_tokens": 120
+ }
+]

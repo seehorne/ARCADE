@@ -1,0 +1,192 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..e1330be 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++from copy import deepcopy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     NoReturn,
+@@ -14,11 +15,22 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+ 
++def _unflatten(flat: Mapping, sep: str = '.') -> dict:
++    result: dict = {}
++    for path, value in flat.items():
++        parts = path.split(sep)
++        node = result
++        for part in parts[:-1]:
++            node = node.setdefault(part, {})
++        node[parts[-1]] = value
++    return result
++
++
+ class Document(dict):
+     """
+     A document stored in the database.
+@@ -296,6 +308,51 @@ class Table:
+ 
+         return docs
+ 
++    def select(self, fields: list[str],
++               cond: Optional[QueryLike] = None) -> list[dict]:
++        """
++        Project documents onto a list of (possibly dotted) field names.
++
++        :param fields: field names; dotted paths address nested values
++        :param cond: optional condition; if None all documents are used
++        :returns: one dict per document, ordered by ascending document ID.
++                  Fields missing from a document are omitted.
++        """
++        table = self._read_table()
++        results = []
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++            flat = flatten(doc)
++            results.append({
++                field: deepcopy(flat[field])
++                for field in fields if field in flat
++            })
++        return results
++
++    def summary(self) -> dict:
++        """
++        Summarize the table: document count and per-field statistics.
++
++        :returns: ``{'count': n, 'fields': {name: {'present': p,
++                  'distinct': d}}}`` with field names sorted alphabetically
++        """
++        table = self._read_table()
++        names: set = set()
++        for doc in table.values():
++            names.update(flatten(doc).keys())
++
++        fields = {}
++        for name in sorted(names):
++            present = sum(1 for row in self.select([name]) if name in row)
++            fields[name] = {
++                'present': present,
++                'distinct': len(self.distinct(name)),
++            }
++
++        return {'count': len(table), 'fields': fields}
++
+     @overload
+     def get(self) -> NoReturn: ...
+ 
+@@ -715,6 +772,56 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field across documents.
++
++        Values are returned in order of first occurrence, visiting documents
++        in ascending ``doc_id`` order. Documents missing the field are
++        skipped.
++
++        :param field: dotted path of the field (e.g. ``'address.city'``)
++        :param cond: optional condition; only matching documents are used
++        :returns: list of unique values
++        """
++
++        table = self._read_table()
++        result: list = []
++        seen_hashable: set = set()
++        # Values that cannot be hashed are compared by equality
++        seen_unhashable: list = []
++
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++
++            flat = flatten(doc)
++            if field in flat:
++                value = flat[field]
++            else:
++                # The path may point at a nested mapping (a non-leaf of the
++                # flattened form): collect its flattened children back.
++                prefix = field + '.'
++                sub = {k[len(prefix):]: v for k, v in flat.items()
++                       if k.startswith(prefix)}
++                if not sub:
++                    continue
++                value = _unflatten(sub)
++
++            try:
++                if value in seen_hashable:
++                    continue
++                seen_hashable.add(value)
++            except TypeError:
++                if any(value == other for other in seen_unhashable):
++                    continue
++                seen_unhashable.append(value)
++
++            result.append(value)
++
++        return result
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..0b84919 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,24 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: abc.Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep``. Non-mapping values are kept
++    as-is, and empty nested mappings are kept as leaf values.
++    """
++    out: dict = {}
++
++    def _walk(prefix, mapping) -> None:
++        for k, v in mapping.items():
++            key = str(k) if prefix is None else prefix + sep + str(k)
++            if isinstance(v, abc.Mapping) and len(v) > 0:
++                _walk(key, v)
++            else:
++                out[key] = v
++
++    _walk(None, doc)
++    return out

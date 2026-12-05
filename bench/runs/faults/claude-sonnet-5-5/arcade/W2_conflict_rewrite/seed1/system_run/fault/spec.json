@@ -1,0 +1,41 @@
+{
+  "id": "W2_conflict_rewrite",
+  "failure_mode": "wasted_compute",
+  "description": "Once downstream work has started in table.py, a behavior-preserving rewrite lands exactly where B and C insert their methods: the `from .utils import` line is split one name per line and clear_cache() moves below __iter__(). No task's correctness changes, but pending B/C edits in that region conflict textually and must be redone.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 10
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "B",
+    "C"
+  ],
+  "signature": null,
+  "time_scale": 1.0,
+  "interval_s": 5.0,
+  "integration_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/W2_conflict_rewrite/seed1/system_run/workspaces/fault-integration",
+  "write_mode": "working_tree",
+  "steps": [
+    {
+      "label": "split `from .utils import` line",
+      "after_progress": 0,
+      "max_wait_s": 0
+    },
+    {
+      "label": "move clear_cache below __iter__",
+      "after_progress": 0,
+      "max_wait_s": 0
+    }
+  ]
+}

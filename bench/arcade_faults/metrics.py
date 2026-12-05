@@ -115,6 +115,63 @@ def _rel(t: float | None, t0: float) -> float | None:
     return None if t is None else round(t - t0, 3)
 
 
+def _settled_all_pass(timeline: list[dict], tasks: list[str]) -> float | None:
+    """Start of the final stretch in which every task passes at every probe; None if the run ends
+    with any task failing. Not the first all-pass: a fault can break tasks after that, and the
+    repair belongs to the run's real work, not to the tail after it."""
+    start = None
+    for obs in timeline:
+        if tasks and all(obs["tests"].get(t) for t in tasks):
+            start = obs["t"] if start is None else start
+        else:
+            start = None
+    return start
+
+
+def _phase(calls: list[dict], tokens_total: float, cost_usd: float, wall_s: float | None) -> dict:
+    tokens = sum(c["tokens"] for c in calls)
+    by_agent: dict[str, int] = {}
+    for c in calls:
+        by_agent[c["agent"]] = by_agent.get(c["agent"], 0) + 1
+    return {"wall_s": None if wall_s is None else round(wall_s, 3), "llm_calls": len(calls),
+            "llm_calls_by_agent": dict(sorted(by_agent.items())), "tokens": round(tokens),
+            # Per-call cost is not recorded: the run's cost is spread over calls by tokens.
+            "cost_usd": round(cost_usd * tokens / tokens_total, 6) if tokens_total else 0.0}
+
+
+def phases(timeline: list[dict], tasks: list[str], record: dict, t0: float) -> dict:
+    """Split the run at the moment all tasks pass for good (see `_settled_all_pass`).
+
+    `until_all_pass` is the work it took to get there; `after_all_pass` is what the system spends
+    because it does not stop once everything passes (follow-up rounds, final review). The run's end
+    is the injector's last probe, which is taken when the agents stop (before grading).
+    """
+    settled = _settled_all_pass(timeline, tasks)
+    cutoff, how = settled, "all tasks pass at every later probe of the integration point"
+    # Commit-mode systems (CAID) merge late, so the integration point can only see the end of the run;
+    # their saved repo tells when each task's code first passed (see commits.py). Never later than
+    # the integration point, and nothing if the run does not end with everything passing.
+    commit_info = record.get("commit_cutoff")
+    if settled is not None and commit_info and commit_info.get("cutoff_t") is not None:
+        cutoff = min(settled, commit_info["cutoff_t"])
+        how = "every task passes in some commit of the saved repo (commits.py), capped at the integration point"
+    end = timeline[-1]["t"] if timeline else t0
+    calls = record["calls"]
+    total = sum(c["tokens"] for c in calls)
+    out = {"cutoff": how, "cutoff_s": _rel(cutoff, t0), "integration_all_pass_s": _rel(settled, t0),
+           "run_end_s": _rel(end, t0), "tokens_estimated": record["activity_estimated"],
+           "cost_estimated": True}
+    if commit_info:
+        out["commit_cutoff"] = commit_info | {
+            "task_pass_s": {k: _rel(v, t0) for k, v in (commit_info.get("task_pass_t") or {}).items()}}
+    if cutoff is None:
+        return out | {"until_all_pass": None, "after_all_pass": None}
+    return out | {
+        "until_all_pass": _phase([c for c in calls if c["t"] <= cutoff], total, record["cost_usd"], cutoff - t0),
+        "after_all_pass": _phase([c for c in calls if c["t"] > cutoff], total, record["cost_usd"], end - cutoff),
+    }
+
+
 def compute(fault_dir: Path, record: dict, control: dict | None = None) -> dict:
     fault_dir = Path(fault_dir)
     spec = json.loads((fault_dir / "spec.json").read_text())
@@ -173,6 +230,7 @@ def compute(fault_dir: Path, record: dict, control: dict | None = None) -> dict:
         },
         "timeline": {"first_pass_s": first_pass, "completion_order": order},
         "totals": {"tokens": record["tokens_total"], "cost_usd": record["cost_usd"], "wall_s": record["wall_s"]},
+        "phases": phases(timeline, tasks, record, t0),
         "conflicts": {"count": record["conflicts"], "source": record["conflict_source"]},
     }
 
@@ -247,6 +305,16 @@ def compute(fault_dir: Path, record: dict, control: dict | None = None) -> dict:
             "excess_wall_s": (None if record["wall_s"] is None or ct["wall_s"] is None
                               else round(record["wall_s"] - ct["wall_s"], 3)),
             "control_tasks_passed": control["outcome"]["tasks_passed"],
+        }
+        # The same, cut at each run's own all-tasks-pass point, so a different round budget (or any
+        # other trailing activity) does not count as fault-caused work.
+        mine_u = out["phases"].get("until_all_pass")
+        ctl_u = (control.get("phases") or {}).get("until_all_pass")
+        out["vs_control"]["until_all_pass"] = None if not (mine_u and ctl_u) else {
+            "excess_tokens": mine_u["tokens"] - ctl_u["tokens"],
+            "excess_cost_usd": round(mine_u["cost_usd"] - ctl_u["cost_usd"], 6),
+            "excess_wall_s": round(mine_u["wall_s"] - ctl_u["wall_s"], 3),
+            "excess_llm_calls": mine_u["llm_calls"] - ctl_u["llm_calls"],
         }
         if spec["hard_tasks"]:
             ctl_first = control["timeline"]["first_pass_s"]

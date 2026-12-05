@@ -1,0 +1,64 @@
+{
+  "fault": "I1_churn_table",
+  "failure_mode": "priority_inversion",
+  "t0": 1796421235.1537862,
+  "triggered_at": 1796421342.08928,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "split `from .utils import` line",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796421349.4357781,
+      "due_at": 1796421342.08928,
+      "fired_by": "progress",
+      "progress_at_apply": 1,
+      "detail": ""
+    },
+    {
+      "index": 1,
+      "label": "add Table.is_empty() after count()",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796421371.149333,
+      "due_at": 1796421364.97371,
+      "fired_by": "progress",
+      "progress_at_apply": 2,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "label": "move __len__ before count()",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796421451.8402839,
+      "due_at": 1796421446.0539389,
+      "fired_by": "max_wait",
+      "progress_at_apply": 2,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "label": "expand clear_cache() docstring",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796421473.5269692,
+      "due_at": 1796421467.318733,
+      "fired_by": "progress",
+      "progress_at_apply": 3,
+      "detail": ""
+    }
+  ],
+  "observations": 14,
+  "errors": [],
+  "progress_events": 3
+}
