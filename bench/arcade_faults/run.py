@@ -34,7 +34,7 @@ from .target import LocalTarget
 
 SYSTEM_ROOTS = {
     "storm": BENCH / "STORM-bench" / "STORM",
-    "caid": BENCH.parents[1] / "CAID",
+    "caid": BENCH / "CAID",  # copied in from upstream JiayiGeng/CAID; see CAID/PROVENANCE.md
 }
 # arcade: ARCADE itself (Part 3: versioned exchange, verification, recovery), through its own Target in
 # arcade_bench/recovery/fault_target.py. shared: the shared-directory baseline (run_parallel --mode shared).

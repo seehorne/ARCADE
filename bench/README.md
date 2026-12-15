@@ -296,7 +296,9 @@ From `bench/`, using ARCADE's venv:
 ```
 
 - STORM and CAID runs call each system's `scripts/run_arcade.sh`. They need Docker (Colima)
-  running, plus each system's usual setup.
+  running, plus each system's usual setup. STORM lives in `STORM-bench/STORM` (a fork); CAID
+  lives in `CAID/`, copied from upstream with our changes (see `CAID/PROVENANCE.md`). Its Python
+  environment is not checked in: run `uv sync` in `CAID/` before the next CAID run.
 - Results go to `runs/faults/<model>/<system>/<fault>/seed<k>/fault_result.json`.
 - If most of a run's probes fail, its result is marked `"valid": false` and the runner stops
   with `[INVALID]` and the first probe error, rather than reporting the fault as "not triggered".
