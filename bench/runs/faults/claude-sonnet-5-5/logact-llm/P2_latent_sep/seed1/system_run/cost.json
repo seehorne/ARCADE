@@ -1,0 +1,134 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "subagent_model": null,
+  "total": {
+    "prompt_tokens": 418464,
+    "completion_tokens": 18491.0,
+    "total_tokens": 436955.0,
+    "cost": 0.22956469999999998,
+    "wall_clock_duration": 119.23992490768433
+  },
+  "price_source": "bench/arcade_faults/prices.json",
+  "claude_code": {
+    "reported_cost": 0.22363590000000005,
+    "reported_tokens": 407943,
+    "prompt_tokens": 40278,
+    "completion_tokens": 575,
+    "total_tokens": 40853,
+    "cache_read_input_tokens": 39275,
+    "cache_creation_input_tokens": 997,
+    "num_turns_total": 13,
+    "manager_turns": 6,
+    "hit_max_turns": false,
+    "duration_api_ms": 93280,
+    "result_subtype": "success",
+    "model_usage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 78,
+        "outputTokens": 10922,
+        "cacheReadInputTokens": 365874,
+        "cacheCreationInputTokens": 31069,
+        "webSearchRequests": 0,
+        "costUSD": 0.22363590000000005,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1031,
+        "cacheCreationEphemeral5mInputTokens": 31069,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    }
+  },
+  "manager": {
+    "cost": 0.07280309411764704,
+    "llm_calls": 11,
+    "unpriced_calls": 0,
+    "output_tokens_allocated": true,
+    "prompt_tokens": 178958,
+    "completion_tokens": 3285.5294117647063,
+    "total_tokens": 182243.52941176467,
+    "cache_read_input_tokens": 169763,
+    "cache_creation_input_tokens": 9163
+  },
+  "subagents": {
+    "engineer_1": {
+      "tool_use_id": "toolu_013pxXx4bsf38S74569Ciwi2",
+      "description": "Implement flatten in utils",
+      "cost": 0.02842678823529412,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 45616,
+      "completion_tokens": 1522.0588235294117,
+      "total_tokens": 47138.05882352941,
+      "cache_read_input_tokens": 42012,
+      "cache_creation_input_tokens": 3594
+    },
+    "engineer_2": {
+      "tool_use_id": "toolu_01GAWx37aSnEVQzELkzRzqMd",
+      "description": "Implement Table.select",
+      "cost": 0.03989272352941177,
+      "llm_calls": 7,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 66657,
+      "completion_tokens": 2273.8823529411766,
+      "total_tokens": 68930.88235294117,
+      "cache_read_input_tokens": 62284,
+      "cache_creation_input_tokens": 4359
+    },
+    "engineer_3": {
+      "tool_use_id": "toolu_012zasYWBCsbV9py942J6XrT",
+      "description": "Implement Table.distinct",
+      "cost": 0.032699970588235296,
+      "llm_calls": 4,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 41215,
+      "completion_tokens": 1444.6470588235293,
+      "total_tokens": 42659.64705882353,
+      "cache_read_input_tokens": 35325,
+      "cache_creation_input_tokens": 5882
+    },
+    "engineer_4": {
+      "tool_use_id": "toolu_01Loyig27ZbqYPeVuhoyvJ7G",
+      "description": "Fix flatten sep bug",
+      "cost": 0.025910270588235296,
+      "llm_calls": 4,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 36666,
+      "completion_tokens": 1321.6470588235293,
+      "total_tokens": 37987.64705882353,
+      "cache_read_input_tokens": 32903,
+      "cache_creation_input_tokens": 3755
+    },
+    "engineer_5": {
+      "tool_use_id": "toolu_01RodK4PME75Ys3yBtGKUM71",
+      "description": "Implement Table.summary",
+      "cost": 0.02390305294117647,
+      "llm_calls": 3,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 27909,
+      "completion_tokens": 1074.235294117647,
+      "total_tokens": 28983.23529411765,
+      "cache_read_input_tokens": 23587,
+      "cache_creation_input_tokens": 4316
+    }
+  },
+  "other": null,
+  "voter": {
+    "model": "claude-haiku-5-5",
+    "calls": 29,
+    "errors": 0,
+    "prompt_tokens": 21443,
+    "completion_tokens": 7569,
+    "total_tokens": 29012,
+    "cost": 0.0059288,
+    "latency_s_total": 46.389,
+    "latency_s_mean": 1.6
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "valid": true,
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "system": "logact",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": false,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 3,
+    "agent_tests_failing": 0,
+    "pass": false,
+    "faulted_tasks_recovered": false
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 35.762,
+    "first_injection_s": 38.457,
+    "steps": [
+      {
+        "label": "replace flatten with sep-ignoring variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 2,
+        "detail": "",
+        "applied_at_s": 38.457
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 3,
+    "progress_after_injection": 1,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 5,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 18.244,
+      "B": 35.762,
+      "C": 53.732,
+      "D": 53.732
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 260883.0,
+    "cost_usd": 0.158911,
+    "wall_s": 61.3
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": null,
+    "integration_all_pass_s": null,
+    "run_end_s": 61.492,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": null,
+    "after_all_pass": null
+  },
+  "conflicts": {
+    "count": 0,
+    "source": "none: one shared checkout, no merge step (LogAct ABORTs are in system_details)"
+  },
+  "system_details": {
+    "voters": "voters-none",
+    "tools_available": [
+      "Task",
+      "Bash",
+      "Edit",
+      "Read",
+      "Skill",
+      "Write"
+    ],
+    "tools_used": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Read"
+    ],
+    "subagent_spawns": 4,
+    "max_concurrent_subagents": 2,
+    "hit_max_turns": false,
+    "result_subtype": "success",
+    "manager_turns": 3,
+    "num_turns_total": 7,
+    "calls_coverage": 1.0,
+    "output_tokens_allocated": true,
+    "claude_code_reported_cost": 0.15891070000000002,
+    "unpriced_calls": 0,
+    "logact_entries": {
+      "AGENT_INPUT": 3,
+      "CONTROL": 5,
+      "INTENTION": 23,
+      "COMMIT": 23,
+      "ACTION_OUTPUT": 23,
+      "AGENT_OUTPUT": 3
+    }
+  },
+  "propagation": {
+    "resolved": false,
+    "resolved_by": null,
+    "detection_latency_s": null,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A"
+    ],
+    "integrations_while_faulty": 0
+  },
+  "wasted_work": {
+    "window_s": 23.035,
+    "window_tokens": 98950,
+    "window_llm_calls": 8,
+    "window_tokens_estimated": true,
+    "lost_lines": 0
+  },
+  "vs_control": {
+    "excess_tokens": -37224.0,
+    "excess_cost_usd": -0.059177,
+    "excess_wall_s": -2.9,
+    "control_tasks_passed": 4,
+    "until_all_pass": null
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact/P2_latent_sep/seed1"
+}

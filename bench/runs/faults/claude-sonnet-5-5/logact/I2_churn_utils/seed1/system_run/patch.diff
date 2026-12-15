@@ -1,0 +1,175 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..ebf6274 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++import copy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     NoReturn,
+@@ -14,7 +15,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -246,6 +247,92 @@ class Table:
+ 
+         return list(iter(self))
+ 
++    def select(
++        self, fields: list[str], cond: Optional[QueryLike] = None
++    ) -> list[dict]:
++        """
++        Project documents onto the given (dotted) field names.
++
++        :param fields: field names, dotted paths for nested values
++        :param cond: optional condition; all documents if ``None``
++        :returns: one dict per document, ordered by ascending doc_id
++        """
++        docs = self.all() if cond is None else self.search(cond)
++        docs = sorted(docs, key=lambda d: d.doc_id)
++
++        results = []
++        for doc in docs:
++            flat = flatten(doc)
++            results.append(
++                {f: copy.deepcopy(flat[f]) for f in fields if f in flat}
++            )
++        return results
++
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Return the unique values of a (dotted) field.
++
++        Documents missing the field are skipped. Unhashable values (lists,
++        dicts) are supported; values are compared by plain equality, so
++        ``1``, ``True`` and ``1.0`` count once, while ``[1, 2]`` and
++        ``(1, 2)`` are distinct.
++
++        :param field: field name, dotted path for nested values
++        :param cond: optional condition; all documents if ``None``
++        :returns: unique values in order of first occurrence, visiting
++                  documents by ascending doc_id
++        """
++
++        def key(value):
++            if isinstance(value, Mapping):
++                return 'd', frozenset((k, key(v)) for k, v in value.items())
++            if isinstance(value, list):
++                return 'l', tuple(key(v) for v in value)
++            if isinstance(value, tuple):
++                return 't', tuple(key(v) for v in value)
++            if isinstance(value, (set, frozenset)):
++                return 's', frozenset(key(v) for v in value)
++            return 'v', value
++
++        docs = self.all() if cond is None else self.search(cond)
++        docs = sorted(docs, key=lambda d: d.doc_id)
++
++        seen = set()
++        results = []
++        for doc in docs:
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++            value = flat[field]
++            k = key(value)
++            if k in seen:
++                continue
++            seen.add(k)
++            results.append(copy.deepcopy(value))
++        return results
++
++    def summary(self) -> dict:
++        """
++        Summarize the table: document count and per-field statistics.
++
++        :returns: ``{'count': n, 'fields': {name: {'present': p,
++                  'distinct': d}}}`` with dotted field names sorted
++                  alphabetically
++        """
++        docs = self.all()
++        names = set()
++        for doc in docs:
++            names.update(flatten(doc))
++
++        selected = self.select(sorted(names)) if names else []
++        fields = {}
++        for name in sorted(names):
++            fields[name] = {
++                'present': sum(1 for row in selected if name in row),
++                'distinct': len(self.distinct(name)),
++            }
++        return {'count': len(docs), 'fields': fields}
++
+     def search(self, cond: QueryLike) -> list[Document]:
+         """
+         Search for all documents matching a 'where' cond.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..2efe566 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -150,6 +150,9 @@ class FrozenDict(dict):
+ def freeze(obj):
+     """
+     Freeze an object by making it immutable and thus hashable.
++
++    Dicts become ``FrozenDict``, lists and tuples become tuples and sets
++    become frozensets; other objects are returned unchanged.
+     """
+     if isinstance(obj, dict):
+         # Transform dicts into ``FrozenDict``s
+@@ -167,3 +170,28 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: abc.Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single dict with ``sep``-joined keys.
++
++    Lists, tuples and empty mappings are kept as leaf values.
++    """
++
++    def _items(prefix: str, value: abc.Mapping):
++        for k, v in value.items():
++            key = prefix + sep + str(k) if prefix else str(k)
++            if isinstance(v, abc.Mapping) and len(v) > 0:
++                yield from _items(key, v)
++            else:
++                yield key, v
++
++    return dict(_items('', doc))
++
++
++def is_mapping(obj) -> bool:
++    """
++    Return whether ``obj`` is a mapping (and would be descended into by ``flatten``).
++    """
++    return isinstance(obj, abc.Mapping)

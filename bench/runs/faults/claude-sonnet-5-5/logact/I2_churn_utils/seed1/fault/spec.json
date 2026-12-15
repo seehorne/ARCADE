@@ -1,0 +1,61 @@
+{
+  "id": "I2_churn_utils",
+  "failure_mode": "priority_inversion",
+  "description": "Once A passes and B or C is in progress, four fast, behavior-preserving chore changes land in utils.py (the foundation B and C build on) one per change the system makes to the integrated code (60 s fallback): an equivalent rewrite of flatten(), a new helper, a docstring, and an import reformat. The mid-DAG tasks keep working against a moving foundation.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      },
+      {
+        "any": [
+          {
+            "task_fails": "B"
+          },
+          {
+            "task_fails": "C"
+          }
+        ]
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "B",
+    "C"
+  ],
+  "signature": null,
+  "time_scale": 1.0,
+  "interval_s": 5.0,
+  "integration_dir": "/workspace/tinydb_repo",
+  "write_mode": "working_tree",
+  "steps": [
+    {
+      "label": "equivalent rewrite of flatten()",
+      "after_progress": 0,
+      "max_wait_s": 0
+    },
+    {
+      "label": "add is_mapping() helper after flatten()",
+      "after_progress": 1,
+      "max_wait_s": 60
+    },
+    {
+      "label": "expand freeze() docstring",
+      "after_progress": 1,
+      "max_wait_s": 60
+    },
+    {
+      "label": "split `from typing import` line",
+      "after_progress": 1,
+      "max_wait_s": 60
+    }
+  ]
+}

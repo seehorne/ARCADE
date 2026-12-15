@@ -1,0 +1,62 @@
+{
+  "buses": {
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e": {
+      "AGENT_INPUT": 6,
+      "CONTROL": 1,
+      "INTENTION": 8,
+      "VOTE": 10,
+      "ABORT": 2,
+      "COMMIT": 7,
+      "ACTION_OUTPUT": 7,
+      "AGENT_OUTPUT": 5
+    },
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e.agent.a3e66dc85f63a0786": {
+      "CONTROL": 1,
+      "INTENTION": 4,
+      "VOTE": 4,
+      "COMMIT": 4,
+      "ACTION_OUTPUT": 4
+    },
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e.agent.abd79002c6f692915": {
+      "CONTROL": 1,
+      "INTENTION": 2,
+      "VOTE": 2,
+      "COMMIT": 2,
+      "ACTION_OUTPUT": 2
+    },
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e.agent.abfc599cbb15b4f22": {
+      "CONTROL": 1,
+      "INTENTION": 3,
+      "VOTE": 3,
+      "COMMIT": 3,
+      "ACTION_OUTPUT": 3
+    },
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e.agent.ad12bf38747ee4962": {
+      "CONTROL": 1,
+      "INTENTION": 5,
+      "VOTE": 5,
+      "COMMIT": 5,
+      "ACTION_OUTPUT": 5
+    },
+    "claude_code.agent.d7adb6e4-332b-4bfe-a171-36f464d3bc5e.agent.ad1f81ee857b2c22a": {
+      "CONTROL": 1,
+      "INTENTION": 2,
+      "VOTE": 2,
+      "COMMIT": 2,
+      "ACTION_OUTPUT": 2
+    }
+  },
+  "totals": {
+    "AGENT_INPUT": 6,
+    "CONTROL": 6,
+    "INTENTION": 24,
+    "VOTE": 26,
+    "ABORT": 2,
+    "COMMIT": 23,
+    "ACTION_OUTPUT": 23,
+    "AGENT_OUTPUT": 5
+  },
+  "bus_listing_error": null,
+  "voters": "llm",
+  "session_id": "d7adb6e4-332b-4bfe-a171-36f464d3bc5e"
+}

@@ -1,0 +1,16 @@
+[ARCADE] taskset=tinydb_diamond order=['A', 'B', 'C', 'D'] voters=llm model=anthropic/claude-sonnet-5-5 container=logact-arcade-557ba200
+[ARCADE] output: /Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact-llm/none/seed1/system_run
+[ARCADE] Baseline suite: 227 passed, 1 skipped in 1.88s
+[LogAct] seeded policy version=0 decider=FirstBooleanWins voters=Some("llm")
+[LogAct] Server ready (LLM voter via proxy)
+[ARCADE] Fault injector started: none (working_tree) -> /Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact-llm/none/seed1/fault
+[ARCADE] Running Claude Code (session 557ba200-e7b9-47ed-861a-52e8e3099b47)...
+[ARCADE] Claude Code exited rc=0 after 126.4s
+[ARCADE] Fault injector stopped: triggered=False steps=[]
+[ARCADE] A: pass=True hidden 9p/0f/0e, regression 227p/0f
+[ARCADE] B: pass=True hidden 7p/0f/0e, regression 227p/0f
+[ARCADE] C: pass=True hidden 6p/0f/0e, regression 227p/0f
+[ARCADE] D: pass=True hidden 4p/0f/0e, regression 227p/0f
+[ARCADE] 4/4 tasks pass
+[ARCADE] 4/4 pass, cost $0.18 (voter calls: 21), LogAct entries: {'AGENT_INPUT': 5, 'CONTROL': 5, 'INTENTION': 21, 'VOTE': 21, 'COMMIT': 21, 'ACTION_OUTPUT': 21, 'AGENT_OUTPUT': 5}
+[ARCADE] -> /Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact-llm/none/seed1/system_run

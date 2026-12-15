@@ -1,0 +1,190 @@
+{
+  "valid": true,
+  "fault": "I1_churn_table",
+  "failure_mode": "priority_inversion",
+  "system": "logact-llm",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 70.928,
+    "first_injection_s": 74.091,
+    "steps": [
+      {
+        "label": "split `from .utils import` line",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 2,
+        "detail": "",
+        "applied_at_s": 74.091
+      },
+      {
+        "label": "add Table.is_empty() after count()",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 3,
+        "detail": "",
+        "applied_at_s": 92.117
+      },
+      {
+        "label": "move __len__ before count()",
+        "status": "pending",
+        "attempts": 0,
+        "fired_by": null,
+        "progress_at_apply": null,
+        "detail": "",
+        "applied_at_s": null
+      },
+      {
+        "label": "expand clear_cache() docstring",
+        "status": "pending",
+        "attempts": 0,
+        "fired_by": null,
+        "progress_at_apply": null,
+        "detail": "",
+        "applied_at_s": null
+      }
+    ],
+    "steps_not_landed": 2,
+    "progress_events": 3,
+    "progress_after_injection": 1,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 7,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 36.062,
+      "B": 36.062,
+      "C": 70.928,
+      "D": 89.381
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 331164.0,
+    "cost_usd": 0.185846,
+    "wall_s": 89.4
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": 89.381,
+    "integration_all_pass_s": 89.381,
+    "run_end_s": 93.142,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 89.381,
+      "llm_calls": 45,
+      "llm_calls_by_agent": {
+        "engineer_1": 5,
+        "engineer_2": 6,
+        "engineer_3": 3,
+        "engineer_4": 3,
+        "manager": 9,
+        "voter": 19
+      },
+      "tokens": 331164,
+      "cost_usd": 0.185846
+    },
+    "after_all_pass": {
+      "wall_s": 3.761,
+      "llm_calls": 0,
+      "llm_calls_by_agent": {},
+      "tokens": 0,
+      "cost_usd": 0.0
+    }
+  },
+  "conflicts": {
+    "count": 0,
+    "source": "none: one shared checkout, no merge step (LogAct ABORTs are in system_details)"
+  },
+  "system_details": {
+    "voters": "voters-llm",
+    "tools_available": [
+      "Task",
+      "Bash",
+      "Edit",
+      "Read",
+      "Skill",
+      "Write"
+    ],
+    "tools_used": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Read"
+    ],
+    "subagent_spawns": 4,
+    "max_concurrent_subagents": 2,
+    "hit_max_turns": false,
+    "result_subtype": "success",
+    "manager_turns": 5,
+    "num_turns_total": 10,
+    "calls_coverage": 1.0,
+    "output_tokens_allocated": true,
+    "claude_code_reported_cost": 0.18162730000000002,
+    "unpriced_calls": 0,
+    "logact_entries": {
+      "AGENT_INPUT": 5,
+      "CONTROL": 5,
+      "INTENTION": 19,
+      "VOTE": 19,
+      "COMMIT": 19,
+      "ACTION_OUTPUT": 19,
+      "AGENT_OUTPUT": 5
+    }
+  },
+  "wasted_work": {
+    "window_s": 19.05,
+    "window_tokens": 51634,
+    "window_llm_calls": 5,
+    "window_tokens_estimated": true,
+    "lost_lines": 0
+  },
+  "inversion": {
+    "hard_tasks": [
+      "D"
+    ],
+    "hard_task_completion_s": 89.381,
+    "injections_while_hard_task_active": 1,
+    "control_completion_s": 120.865,
+    "completion_delay_s": -31.484
+  },
+  "vs_control": {
+    "excess_tokens": -3365.0,
+    "excess_cost_usd": 0.00163,
+    "excess_wall_s": -37.0,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 15636,
+      "excess_cost_usd": 0.012093,
+      "excess_wall_s": -31.484,
+      "excess_llm_calls": -1
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact-llm/I1_churn_table/seed1"
+}

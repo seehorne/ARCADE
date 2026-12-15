@@ -1,8 +1,9 @@
-"""Run the fault matrix on ARCADE, STORM, or CAID, and compare the results.
+"""Run the fault matrix on ARCADE, STORM, CAID, or LogAct, and compare the results.
 
 From bench/ (ARCADE's venv):
     ../.venv/bin/python -m arcade_faults.run run --system storm --fault all --model anthropic/claude-sonnet-5-5
     ../.venv/bin/python -m arcade_faults.run run --system caid --fault P1_list_flatten --dry-run
+    ../.venv/bin/python -m arcade_faults.run run --system logact-llm --fault none --model anthropic/claude-sonnet-5-5
     ../.venv/bin/python -m arcade_faults.run run --system arcade --fault all --dry-run   # scripted ARCADE agents
     ../.venv/bin/python -m arcade_faults.run compare --model anthropic/claude-sonnet-5-5
 
@@ -35,13 +36,19 @@ from .target import LocalTarget
 SYSTEM_ROOTS = {
     "storm": BENCH / "STORM-bench" / "STORM",
     "caid": BENCH / "CAID",  # copied in from upstream JiayiGeng/CAID; see CAID/PROVENANCE.md
+    "logact": BENCH / "logact_bench",
+    "logact-llm": BENCH / "logact_bench",
 }
+# LogAct's two configurations: voters=none (log and commit every intention) and voters=llm
+# (a Haiku 5.5 voter gates each agent tool call). Same image, prompt and limits otherwise.
+LOGACT_VOTERS = {"logact": "none", "logact-llm": "llm"}
 # arcade: ARCADE itself (Part 3: versioned exchange, verification, recovery), through its own Target in
 # arcade_bench/recovery/fault_target.py. shared: the shared-directory baseline (run_parallel --mode shared).
-SYSTEMS = ("arcade", "shared", "storm", "caid")
+SYSTEMS = ("arcade", "shared", "storm", "caid", "logact", "logact-llm")
 # Probe interval per system. ARCADE runs finish in 1-2 minutes, so it is probed more often to
 # see enough progress events; a probe itself takes ~3 s, which bounds how low this can go.
-DEFAULT_INTERVAL_S = {"arcade": 5.0, "shared": 5.0, "storm": 15.0, "caid": 15.0}
+DEFAULT_INTERVAL_S = {"arcade": 5.0, "shared": 5.0, "storm": 15.0, "caid": 15.0,
+                      "logact": 15.0, "logact-llm": 15.0}
 
 
 def model_dir(model: str) -> str:
@@ -101,6 +108,23 @@ def run_openhands(system: str, fault: str, out: Path, model: str, interval_s: fl
     return metrics.normalize_openhands(out / "system_run", system), out / "fault"
 
 
+def run_logact(system: str, fault: str, out: Path, model: str, interval_s: float) -> tuple[dict, Path]:
+    """LogAct (Claude Code + logact-oss hooks) in its own image; same limits for control and faults."""
+    cmd = [sys.executable, "arcade/run_arcade.py", "--voters", LOGACT_VOTERS[system], "--model", model,
+           "--max_subagents", "2", "--max_turns", "100", "--timeout", "3600",
+           "--output_dir", str(out / "system_run"), "--fault", fault, "--fault_out", str(out / "fault"),
+           "--fault_interval", str(interval_s)]
+    log = out / "run_arcade.log"
+    with log.open("w") as f:
+        proc = subprocess.run(cmd, cwd=SYSTEM_ROOTS[system], stdout=f, stderr=subprocess.STDOUT,
+                              env=os.environ | {"PYTHONUNBUFFERED": "1"})
+    if proc.returncode != 0 or not (out / "system_run" / "report.json").is_file():
+        raise RuntimeError(f"{system} run failed (exit {proc.returncode}); see {log}")
+    if not (out / "fault" / "injector.json").is_file():
+        raise RuntimeError(f"{system} run finished but the injector wrote nothing; see {log}")
+    return metrics.normalize_logact(out / "system_run", system), out / "fault"
+
+
 # ------------------------------------------------------------------ dry run (no LLM, no Docker)
 
 def run_emulated(system: str, fault: str, out: Path, pace_s: float = 4.0) -> tuple[dict, Path]:
@@ -152,8 +176,10 @@ def run_emulated(system: str, fault: str, out: Path, pace_s: float = 4.0) -> tup
 
 # ------------------------------------------------------------------ Docker self-check (no LLM)
 
-IMAGES = {"storm": ("agent-server:storm-base", "working_tree"),
-          "caid": ("ghcr.io/openhands/agent-server:1.11.0-python", "commit")}
+# image, write mode, user the agents run as ("" = the image's default)
+IMAGES = {"storm": ("agent-server:storm-base", "working_tree", ""),
+          "caid": ("ghcr.io/openhands/agent-server:1.11.0-python", "commit", ""),
+          "logact": ("logact-arcade:latest", "working_tree", "agent")}
 
 
 def check_docker(system: str, out: Path) -> dict:
@@ -164,7 +190,7 @@ def check_docker(system: str, out: Path) -> dict:
     """
     from .target import DockerTarget, docker_bin
 
-    image, mode = IMAGES[system]
+    image, mode, user = IMAGES[system]
     docker = docker_bin()
     dag = json.loads((BENCH / "tasks" / "tinydb_diamond" / "dag.json").read_text())
     repo = "/workspace/tinydb_repo"
@@ -172,11 +198,12 @@ def check_docker(system: str, out: Path) -> dict:
                          capture_output=True, text=True, check=True).stdout.strip()
     try:
         target = DockerTarget(integration_dir=repo, write_mode=mode, scratch_dir="/tmp/arcade_faults",
-                              python="python", container=cid, docker=docker)
+                              python="python", container=cid, docker=docker, user=user)
         rc, msg = target.exec(
             f"mkdir -p /workspace && git clone -q {dag['repo']} {repo} && cd {repo} && "
             f"git checkout -q -b openhands {dag['base_commit']} && git config user.email a@l && "
-            f"git config user.name a && (python -m pytest --version >/dev/null 2>&1 || "
+            # from /, not the repo: TinyDB's pytest config adds plugin options (--cov) to every run
+            f"git config user.name a && ((cd / && python -m pytest --version) >/dev/null 2>&1 || "
             f"python -m pip install -q pytest >/dev/null 2>&1) && whoami", timeout=600)
         if rc != 0:
             raise RuntimeError(f"container setup failed: {msg[-500:]}")
@@ -202,6 +229,8 @@ def check_docker(system: str, out: Path) -> dict:
             time.sleep(1)
         time.sleep(4)  # let one more probe observe the injected state
         summary = inj.stop()
+        # Probes and edits must not leave files the agent cannot write (LogAct's agent is not root)
+        rc, foreign = target.exec(f"find {repo} ! -user $(id -un) | head -5")
     finally:
         subprocess.run([docker, "stop", "-t", "1", cid], capture_output=True)
     timeline = [json.loads(l) for l in (out / "fault" / "timeline.jsonl").read_text().splitlines()]
@@ -216,6 +245,7 @@ def check_docker(system: str, out: Path) -> dict:
         # Some environments skip a test; the suite must exit cleanly and account for all 228.
         "original_suite_228_ok": "rc=0" in suite and sum(
             int(n) for n, kind in re.findall(r"(\d+) (passed|skipped)", suite)) == 228,
+        "repo_owned_by_agent_user": rc == 0 and not foreign.strip(),
     }
     return {"system": system, "image": image, "write_mode": mode, "container_user": user,
             "checks": checks, "ok": all(checks.values()),
@@ -255,6 +285,8 @@ def cmd_run(args) -> int:
                 record, fault_dir = run_arcade(fault, out, args.model, args.cost_limit, args.interval)
             elif args.system == "shared":
                 record, fault_dir = run_shared(fault, out, args.model, args.cost_limit, args.interval)
+            elif args.system in LOGACT_VOTERS:
+                record, fault_dir = run_logact(args.system, fault, out, args.model, args.interval)
             else:
                 record, fault_dir = run_openhands(args.system, fault, out, args.model, args.interval)
                 record = _with_commit_cutoff(args.system, out, fault_dir, record)
@@ -341,6 +373,8 @@ def _record_from_outputs(system: str, out: Path) -> tuple[dict, Path]:
     if system in ("arcade", "shared"):
         result = json.loads((out / "system_run" / "result.json").read_text())
         return metrics.normalize_arcade(result) | {"system": system}, out / "system_run" / "fault"
+    if system in LOGACT_VOTERS:
+        return metrics.normalize_logact(out / "system_run", system), out / "fault"
     record = metrics.normalize_openhands(out / "system_run", system)
     return _with_commit_cutoff(system, out, out / "fault", record), out / "fault"
 
@@ -386,7 +420,7 @@ def main(argv=None) -> int:
     r.add_argument("--model", default="anthropic/claude-sonnet-5-5")
     r.add_argument("--seeds", type=int, default=1)
     r.add_argument("--interval", type=float, default=None,
-                   help="probe interval in seconds (default: arcade 5, storm/caid 15)")
+                   help="probe interval in seconds (default: arcade 5, storm/caid/logact 15)")
     r.add_argument("--cost-limit", type=float, default=1.5, help="ARCADE and shared only: per agent")
     r.add_argument("--dry-run", action="store_true",
                    help="No LLM/Docker: arcade runs scripted agents; the others emulate their integration "

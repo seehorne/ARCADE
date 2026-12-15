@@ -102,6 +102,125 @@ def normalize_openhands(output_dir: Path, system: str) -> dict:
     }
 
 
+def _logact_input(u: dict) -> int:
+    """Input-side tokens of one Claude response (fresh + cache reads/writes, like STORM/CAID's
+    prompt_tokens). Exact per response in Claude Code's stream."""
+    return u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+
+
+def _max_overlap(spans: list[tuple[float, float]]) -> int:
+    edges = sorted([(a, 1) for a, _ in spans] + [(b, -1) for _, b in spans], key=lambda e: (e[0], e[1]))  # an end before a start at the same time
+    cur = best = 0
+    for _, d in edges:
+        cur += d
+        best = max(best, cur)
+    return best
+
+
+def normalize_logact(output_dir: Path, system: str = "logact") -> dict:
+    """LogAct output directory (logact_bench/arcade/run_arcade.py) -> normalized record.
+
+    Claude Code's stream-json carries per-response usage, so calls are exact
+    for the input side, but each response's output_tokens there is a placeholder: true output
+    (thinking included) is only in the final result's modelUsage. So a call's tokens are its exact
+    input side plus the run's output spread evenly over that model's responses, as in
+    run_arcade.output_fill (`activity_estimated: true`; totals are exact). Each response counts
+    once, at the time its first event reached the host (`arcade_received_t`). The manager is `manager`; each manager-level
+    Agent/Task call is `engineer_N` in call order (as in cost.json); `voter` calls come from
+    voter_calls.jsonl (container clock). Costs are cost.json's, priced from prices.json.
+    """
+    output_dir = Path(output_dir)
+    report = json.loads((output_dir / "report.json").read_text())
+    cost = json.loads((output_dir / "cost.json").read_text())
+    first_seen: dict[tuple, float] = {}
+    usage: dict[tuple, dict] = {}
+    model_of: dict[tuple, str] = {}
+    agent_of: dict[str, str] = {}
+    results, tools, used = [], None, set()
+    for ev in _jsonl(output_dir / "events.jsonl"):
+        if ev.get("type") == "system" and ev.get("subtype") == "init" and tools is None:
+            tools = ev.get("tools")
+        if ev.get("type") == "result":
+            results.append(ev)  # one per manager turn; the last carries the session totals
+        if ev.get("type") != "assistant":
+            continue
+        msg, parent, t = ev.get("message") or {}, ev.get("parent_tool_use_id"), ev.get("arcade_received_t")
+        key = (parent, msg.get("id"))
+        if msg.get("usage") and t is not None:
+            first_seen.setdefault(key, t)
+            usage[key] = msg["usage"]
+            model_of[key] = (msg.get("model") or "").split("/")[-1]
+        used.update(b.get("name") for b in msg.get("content") or [] if b.get("type") == "tool_use")
+        if parent is None:
+            for block in msg.get("content") or []:
+                if block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
+                    agent_of.setdefault(block["id"], f"engineer_{len(agent_of) + 1}")
+
+    result = results[-1] if results else None
+    model_usage = (result or {}).get("modelUsage") or {}
+    seen_out, n_resp = {}, {}
+    for key, u in usage.items():
+        m = model_of[key]
+        seen_out[m] = seen_out.get(m, 0) + u.get("output_tokens", 0)
+        n_resp[m] = n_resp.get(m, 0) + 1
+    fill = {m: max(0, (model_usage.get(m) or {}).get("outputTokens", 0) - seen_out[m]) / n_resp[m] for m in n_resp}
+
+    calls, spans = [], {}
+    for key, t in first_seen.items():
+        parent = key[0]
+        agent = "manager" if parent is None else agent_of.get(parent, "other")
+        u = usage[key]
+        calls.append({"t": t, "agent": agent,
+                      "tokens": _logact_input(u) + u.get("output_tokens", 0) + fill[model_of[key]]})
+        if parent is not None:
+            a, b = spans.get(parent, (t, t))
+            spans[parent] = (min(a, t), max(b, t))
+    stream_input = sum(_logact_input(u) for u in usage.values())
+    reported_input = sum(u.get(k, 0) for u in model_usage.values()
+                         for k in ("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
+    voter_path = output_dir / "voter_calls.jsonl"
+    for v in (_jsonl(voter_path) if voter_path.is_file() else []):
+        calls.append({"t": v["ts"], "agent": "voter",
+                      "tokens": v.get("prompt_tokens", 0) + v.get("completion_tokens", 0)})
+    calls.sort(key=lambda c: c["t"])
+
+    cc = cost.get("claude_code") or {}
+    logact = output_dir / "logact.json"
+    runtime = output_dir / "runtime.txt"
+    total = cost.get("total", {})
+    return {
+        "system": system, "model": cost.get("model"),
+        "final": {tid: t["pass"] for tid, t in report["tasks"].items()},
+        "agent_tests_failing": max((t["agent_tests"].get("failed", 0) + t["agent_tests"].get("errors", 0)
+                                    for t in report["tasks"].values() if "agent_tests" in t), default=None),
+        "tokens_total": total.get("total_tokens", 0),
+        "cost_usd": round(total.get("cost", 0.0), 6),
+        "wall_s": float(runtime.read_text().split()[0]) if runtime.is_file() else None,
+        "calls": calls, "activity_estimated": True, "conflicts": 0,
+        "conflict_source": "none: one shared checkout, no merge step (LogAct ABORTs are in system_details)",
+        "details": {
+            "voters": report.get("variant"),
+            "tools_available": tools,  # Claude Code's built-in tools (init event)
+            "tools_used": sorted(used),  # by manager and subagents
+            # Budgets STORM/CAID enforce in their harness and LogAct only states in its prompt
+            "subagent_spawns": len(agent_of),
+            "max_concurrent_subagents": _max_overlap(list(spans.values())),
+            "hit_max_turns": any(r.get("subtype") == "error_max_turns" for r in results),
+            "result_subtype": (result or {}).get("subtype"),
+            "manager_turns": len(results),
+            "num_turns_total": sum(r.get("num_turns") or 0 for r in results),
+            # Input-side tokens the per-response stream accounts for, over Claude Code's own count
+            # (exact per response); well under 1 means responses were missing from the stream.
+            "calls_coverage": round(stream_input / reported_input, 4) if reported_input else None,
+            "output_tokens_allocated": True,
+            "claude_code_reported_cost": cc.get("reported_cost"),
+            "unpriced_calls": sum((g or {}).get("unpriced_calls", 0)
+                                  for g in [cost.get("manager"), cost.get("other"), *(cost.get("subagents") or {}).values()]),
+            "logact_entries": json.loads(logact.read_text()).get("totals") if logact.is_file() else None,
+        },
+    }
+
+
 # ------------------------------------------------------------------ fault metrics
 
 def _first_pass(timeline: list[dict], tasks: list[str], after: float = 0.0) -> float | None:
@@ -232,6 +351,9 @@ def compute(fault_dir: Path, record: dict, control: dict | None = None) -> dict:
         "totals": {"tokens": record["tokens_total"], "cost_usd": record["cost_usd"], "wall_s": record["wall_s"]},
         "phases": phases(timeline, tasks, record, t0),
         "conflicts": {"count": record["conflicts"], "source": record["conflict_source"]},
+        # System-specific facts a reader needs to compare fairly (LogAct: budgets it does not
+        # enforce, call coverage, bus entry counts). None for the others.
+        "system_details": record.get("details"),
     }
 
     # --- propagation: how long the fault stayed, and how far it spread

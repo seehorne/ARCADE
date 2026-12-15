@@ -183,3 +183,128 @@ def test_churn_steps_fire_on_progress_not_clock(tmp_path):
     result = metrics.compute(fault_dir, record)
     assert result["injection"]["exercised"] in (True, False)
     assert result["injection"]["steps_not_landed"] == 4 - len(applied)
+
+
+def test_docker_target_runs_as_the_agent_user_only_when_asked(monkeypatch):
+    """LogAct's agent is uid 1001: probes and edits must not run as root there. STORM/CAID unchanged."""
+    import subprocess
+    from arcade_faults.target import DockerTarget
+
+    seen = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.append(argv) or Done())
+    kw = dict(integration_dir="/r", write_mode="working_tree", scratch_dir="/tmp/s", container="c", docker="docker")
+    DockerTarget(**kw).exec("true")
+    DockerTarget(**kw, user="agent").exec("true")
+    assert seen[0] == ["docker", "exec", "c", "bash", "-lc", "true"]
+    assert seen[1] == ["docker", "exec", "-u", "agent", "-e", "HOME=/home/agent", "-e", "USER=agent",
+                       "c", "bash", "-lc", "true"]
+
+
+def test_normalize_logact_counts_each_response_once_at_first_arrival(tmp_path):
+    def asst(t, mid, usage=None, parent=None, content=()):
+        msg = {"id": mid, "model": "claude-sonnet-5-5", "content": list(content)}
+        if usage:
+            msg["usage"] = usage
+        return {"type": "assistant", "parent_tool_use_id": parent, "message": msg, "arcade_received_t": t}
+
+    u = {"input_tokens": 10, "cache_read_input_tokens": 80, "cache_creation_input_tokens": 5, "output_tokens": 5}
+    task = lambda tid: {"type": "tool_use", "name": "Task", "id": tid, "input": {"description": tid}}
+    events = [
+        {"type": "system", "subtype": "init", "arcade_received_t": 99.0},
+        asst(100.0, "m1", u, content=[task("t1"), task("t2")]),
+        asst(100.5, "m1", u),                       # second content block of the same response
+        asst(101.0, "s1", u, parent="t1"), asst(150.0, "s2", u, parent="t1"),
+        asst(120.0, "s3", u, parent="t2"), asst(160.0, "s4", u, parent="t2"),
+        asst(170.0, "s5", u, parent="t3"),           # parent the manager never started: "other"
+        # one result per manager turn; the last carries session totals. The stream's per-response
+        # output_tokens (5 each) are placeholders: the true 90 output tokens are only here.
+        {"type": "result", "subtype": "success", "num_turns": 3, "arcade_received_t": 140.0},
+        {"type": "result", "subtype": "success", "num_turns": 4, "arcade_received_t": 171.0,
+         "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 60, "cacheReadInputTokens": 480,
+                                              "cacheCreationInputTokens": 30, "outputTokens": 90}}},
+    ]
+    (tmp_path / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
+    (tmp_path / "voter_calls.jsonl").write_text(json.dumps({"ts": 130.0, "status": 200, "latency_s": 0.4,
+                                                            "prompt_tokens": 30, "completion_tokens": 2}) + "\n")
+    task_result = {"hidden": {"ok": True}, "regression": {"ok": True},
+                   "agent_tests": {"failed": 1, "errors": 0}, "pass": True}
+    (tmp_path / "report.json").write_text(json.dumps({"taskset": "t", "variant": "voters-llm", "n_pass": 1,
+                                                      "n_tasks": 1, "tasks": {"A": task_result}}))
+    (tmp_path / "cost.json").write_text(json.dumps({
+        "model": "anthropic/claude-sonnet-5-5", "total": {"total_tokens": 632, "cost": 0.0123},
+        "claude_code": {"reported_tokens": 600, "reported_cost": 0.012},
+        "manager": {"unpriced_calls": 0}, "subagents": {"engineer_1": {"unpriced_calls": 1}}}))
+    (tmp_path / "runtime.txt").write_text("71.0")
+
+    r = metrics.normalize_logact(tmp_path, "logact-llm")
+    agents = [(c["t"], c["agent"]) for c in r["calls"]]
+    assert agents == [(100.0, "manager"), (101.0, "engineer_1"), (120.0, "engineer_2"), (130.0, "voter"),
+                      (150.0, "engineer_1"), (160.0, "engineer_2"), (170.0, "other")]
+    # exact input side (95) + placeholder output (5) + the missing output spread evenly (60 / 6)
+    assert all(c["tokens"] == 110 for c in r["calls"] if c["agent"] != "voter")
+    assert r["activity_estimated"] is True and r["cost_usd"] == 0.0123 and r["tokens_total"] == 632
+    assert r["final"] == {"A": True} and r["agent_tests_failing"] == 1 and r["wall_s"] == 71.0
+    d = r["details"]
+    assert d["subagent_spawns"] == 2 and d["max_concurrent_subagents"] == 2
+    assert d["calls_coverage"] == 1.0  # input side: 6 responses x 95 of Claude Code's 570
+    assert d["manager_turns"] == 2 and d["num_turns_total"] == 7 and d["output_tokens_allocated"] is True
+    assert d["hit_max_turns"] is False and d["unpriced_calls"] == 1 and d["voters"] == "voters-llm"
+
+
+def test_logact_prices_each_response_from_the_litellm_table():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("logact_run", Path(__file__).parent / "logact_bench" / "arcade" / "run_arcade.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    p = mod.PRICES["claude-sonnet-5-5"]
+    u = {"input_tokens": 1000, "cache_read_input_tokens": 10000, "cache_creation_input_tokens": 3000,
+         "cache_creation": {"ephemeral_5m_input_tokens": 2000, "ephemeral_1h_input_tokens": 1000},
+         "output_tokens": 500}
+    want = (1000 * p["input_cost_per_token"] + 10000 * p["cache_read_input_token_cost"]
+            + 2000 * p["cache_creation_input_token_cost"] + 1000 * p["cache_creation_input_token_cost_above_1hr"]
+            + 500 * p["output_cost_per_token"])
+    assert mod.message_cost(u, "claude-sonnet-5-5") == pytest.approx(want)
+    assert mod.message_cost(u, "anthropic/claude-sonnet-5-5") == pytest.approx(want)
+    assert mod.message_cost(u, "some-unknown-model") is None
+
+
+def test_logact_permission_hook_denies_with_the_matching_abort_reason(tmp_path, monkeypatch, capsys):
+    import importlib.util, io, sqlite3, sys
+    path = Path(__file__).parent / "logact_bench/arcade/permission_plugin/hooks/permission_request.py"
+    spec = importlib.util.spec_from_file_location("permission_request", path)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    db = tmp_path / "logact.sqlite"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE conditional_write (space_id, address, version, val)")
+        conn.executemany("INSERT INTO conditional_write VALUES (?, 0, 0, x'')",
+                         [("bus/claude_code.agent.S1",), ("bus/claude_code.agent.OTHER",)])
+    monkeypatch.setenv("LOGACT_OSS_SQLITE_PATH", str(db))
+    intention = lambda cmd: [json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})]
+    buses = {
+        "claude_code.agent.S1": [
+            (2, "t2", "INTENTION", "", intention("echo first")),
+            (3, "t3", "INTENTION", "", intention("echo second")),
+            (4, "t4", "ABORT", "intention_id=2", ["Reason: superseded by intention at 3"]),
+            (5, "t5", "ABORT", "intention_id=3", ["Reason: voter said no"]),
+        ],
+        "claude_code.agent.OTHER": [
+            (1, "t9", "INTENTION", "", intention("echo first")),
+            (2, "t9", "ABORT", "intention_id=1", ["Reason: other session"]),
+        ],
+    }
+    monkeypatch.setattr(hook, "entries", lambda _db, bus: buses[bus])
+
+    def decide(event):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+        hook.main()
+        return json.loads(capsys.readouterr().out)["hookSpecificOutput"]["decision"]
+
+    assert decide({"session_id": "S1", "tool_name": "Bash", "tool_input": {"command": "echo first"}}) == \
+        {"behavior": "deny", "message": "superseded by intention at 3"}
+    assert decide({"session_id": "S1", "tool_name": "Bash", "tool_input": {"command": "ls"}}) == \
+        {"behavior": "deny", "message": "Blocked by AgentBus policy"}

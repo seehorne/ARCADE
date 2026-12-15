@@ -4,7 +4,8 @@ A Target is the only system-specific piece of fault injection. It says
 - how to run a command where the repo lives (`exec`) and how to put a file there (`put`);
 - which directory is the integration point (`integration_dir`) and how it integrates:
   `working_tree` (agents share live edits: STORM, ARCADE shared mode) or `commit`
-  (work arrives by commits/merges on the checked-out branch: CAID's main repo);
+  (work arrives by commits/merges on the checked-out branch: CAID's main repo). LogAct is
+  `working_tree`: Claude Code's subagents share one checkout;
 - which directories agents can see (`agent_dirs`), for activity triggers.
 """
 
@@ -83,10 +84,18 @@ class DockerTarget(Target):
     """
     container: str = ""
     docker: str = field(default_factory=docker_bin)
+    # Run as this container user (LogAct's agent is uid 1001 `agent`, and files root wrote into its
+    # repo or .git would lock it out). Empty = the image's default user (STORM, CAID: unchanged).
+    user: str = ""
+
+    def _as_user(self) -> list[str]:
+        if not self.user:
+            return []
+        return ["-u", self.user, "-e", f"HOME=/home/{self.user}", "-e", f"USER={self.user}"]
 
     def exec(self, cmd: str, timeout: int = 180) -> tuple[int, str]:
         try:
-            p = subprocess.run([self.docker, "exec", self.container, "bash", "-lc", cmd],
+            p = subprocess.run([self.docker, "exec", *self._as_user(), self.container, "bash", "-lc", cmd],
                                capture_output=True, text=True, timeout=timeout)
             return p.returncode, p.stdout + p.stderr
         except subprocess.TimeoutExpired as exc:
@@ -98,7 +107,7 @@ class DockerTarget(Target):
         dest = shlex.quote(remote)
         cmd = f"mkdir -p {shlex.quote(str(Path(remote).parent))} && cat > {dest}"
         with open(local, "rb") as f:
-            p = subprocess.run([self.docker, "exec", "-i", self.container, "bash", "-c", cmd],
+            p = subprocess.run([self.docker, "exec", "-i", *self._as_user(), self.container, "bash", "-c", cmd],
                                stdin=f, capture_output=True)
         if p.returncode != 0:
             raise RuntimeError(f"put {remote} failed: {p.stderr.decode(errors='replace')[-300:]}")

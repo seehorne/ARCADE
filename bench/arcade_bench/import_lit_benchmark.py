@@ -17,7 +17,7 @@ SYSTEMS = ("caid", "storm", "logact")
 
 
 def infer_system(out_dir: Path) -> str:
-    # STORM lives at bench/STORM/STORM, LogAct at bench/logact_bench; CAID is a sibling checkout
+    # STORM lives at bench/STORM-bench/STORM, LogAct at bench/logact_bench, CAID at bench/CAID
     parts = out_dir.resolve().parts
     if "logact_bench" in parts:
         return "logact"
