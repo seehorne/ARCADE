@@ -388,15 +388,27 @@ From `bench/`, using ARCADE's venv:
   changes between two probes count as one.
 - **Token estimates.** STORM and CAID log no per-call tokens, so their `window_tokens` assigns
   each LLM call the agent's average tokens per call (`window_tokens_estimated: true`). ARCADE's
-  and LogAct's figures are exact.
-  - LogAct's per-response usage comes from Claude Code's stream. Each response is timed by when
-    it reached the host.
+  figures are exact. LogAct's are partly estimated (`window_tokens_estimated: true`):
+  - Each response's input tokens come exactly from Claude Code's stream. The stream's output
+    counts are placeholders, so each response gets the run's true output total (from
+    `modelUsage`), spread evenly over that model's responses. Totals and costs are exact.
+  - Each response is timed by when it reached the host.
   - `system_details.calls_coverage` compares those responses with Claude Code's own token count.
   - LogAct's voter calls are timed by the container's clock.
 - **Cost basis.** STORM and CAID costs come from litellm's price table. LogAct prices each
   response from a frozen copy of that table (`arcade_faults/prices.json`, litellm 1.83.0, STORM's
   version), including the 1-hour cache-write rate. Claude Code's own figure is kept as
   `system_details.claude_code_reported_cost`.
+- **Test command and pytest-cov.** TinyDB's `pytest.ini` adds `--cov` flags to every run, and
+  pytest-cov is not installed in the `logact-arcade` image or STORM's `agent-server:storm-base`
+  image. CAID's `agent-server:1.11.0-python` image was not checked. So the command the agents
+  are given fails with `unrecognized arguments: --cov...`:
+  - LogAct's prompt gives `python -m pytest -q tests/` (`build_prompt` in `run_arcade.py`);
+  - STORM's and CAID's task data give `python -m pytest -q` (`tasks/arcade.py`).
+
+  Agents work around it with `-o addopts=""`, at the cost of a few steps, which may slow
+  detection slightly. ARCADE's and the shared baseline's agents are told to use `-o addopts=`, and
+  ARCADE's venv has pytest-cov. Grading is unaffected: every grader and probe passes `-o addopts=`.
 - **Lost lines.** `lost_lines` compares hashes of stripped source lines, so it misses lines
   that were rewritten in place.
 - **CAID worktrees.** CAID engineers' unmerged worktrees count toward activity triggers but not
