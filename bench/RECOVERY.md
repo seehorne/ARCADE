@@ -1,8 +1,8 @@
 # Part 3: Recovery (the `arcade` mode)
 
-**Owner:** Ruiqi. **Branch:** `part-3-ruiqi`, built on top of `part-1`.
-**Status:** works end to end on TinyDB with scripted agents, at zero cost, including Michela's fault injection.
-Not yet run with a real LLM.
+**Owner:** Ruiqi. **Branch:** `part-3-ruiqi`, merged into `main` (#4).
+**Status:** works end to end on TinyDB, both with scripted agents at zero cost and with live Claude Sonnet 5.5
+agents under Michela's fault injection (results in `runs/faults/claude-sonnet-5-5/`).
 
 This page is for teammates who have not looked at Part 3 yet. The first half covers what Part 3 does, what is
 finished, and how to try it in a few minutes. The second half is reference material.
@@ -144,8 +144,6 @@ All 102 Part 3 tests pass. The 43 other bench tests (`test_tracker.py`, `test_ma
 
 ## Not done yet
 
-- **Live LLM run.** The arcade prompt is written (`run_arcade.arcade_prompt`), but it has not been tried with a
-  real model. This needs an API key and an agreed model and budget.
 - **Finer taint.** Rollback is decided per version. In T3 this rolls back agents whose own work did not depend on
   the bug. Tracking which files or functions a consumer actually used would fix that.
 - **Checkpoint scheduling with real agents.** The policies are compared in simulation and in scripted runs, with
@@ -189,7 +187,8 @@ key.
 # Tests (102, about 12 min). Add test_tracker.py test_manager.py test_parallel.py test_faults.py for the whole bench.
 ../.venv/bin/python -m pytest -q recovery_tests
 
-# Live run with the same model and limits as the baselines (needs an API key; not tried yet)
+# Live run with the same model and limits as the baselines (needs an API key). The fault-injection
+# comparison runs this mode live: see README.md#running.
 ../.venv/bin/python -m arcade_bench.recovery.run_arcade
 ```
 
@@ -698,7 +697,6 @@ version, and each agent discarded at most one more step than without the kill.
 
 ## Known limitations
 
-- **No live run yet.** See [Not done yet](#not-done-yet).
 - **Taint is per version.** A consumer that pulled a bad version is rolled back even when its own work does not
   depend on the bug (T3).
 - **One run per cell.** The scripts are deterministic, but thread timing can shift step counts by one or two for
