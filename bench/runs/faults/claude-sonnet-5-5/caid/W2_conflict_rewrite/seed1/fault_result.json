@@ -1,0 +1,136 @@
+{
+  "valid": true,
+  "fault": "W2_conflict_rewrite",
+  "failure_mode": "wasted_compute",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": false
+    },
+    "tasks_passed": 3,
+    "agent_tests_failing": 0,
+    "pass": false,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 82.388,
+    "first_injection_s": 87.417,
+    "steps": [
+      {
+        "label": "split `from .utils import` line",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 87.417
+      },
+      {
+        "label": "move clear_cache below __iter__",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 88.402
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 3,
+    "progress_after_injection": 2,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 16,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 82.388,
+      "B": 282.823,
+      "C": 182.61,
+      "D": null
+    },
+    "completion_order": [
+      "A",
+      "C",
+      "B"
+    ]
+  },
+  "totals": {
+    "tokens": 1798235,
+    "cost_usd": 0.716411,
+    "wall_s": 282.3
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": null,
+    "integration_all_pass_s": null,
+    "run_end_s": 293.106,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "commit_cutoff": {
+      "task_pass_t": {
+        "A": 1796416903.0,
+        "B": 1796417101.0,
+        "C": 1796416984.0,
+        "D": null
+      },
+      "reopened_after_t": {
+        "A": 0.0,
+        "B": 0.0,
+        "C": 0.0,
+        "D": 0.0
+      },
+      "commits": 10,
+      "commits_tested": 10,
+      "cutoff_t": null,
+      "source": "first passing commit per task on any branch of the saved repo (container clock)",
+      "task_pass_s": {
+        "A": 73.0,
+        "B": 271.0,
+        "C": 154.0,
+        "D": null
+      }
+    },
+    "until_all_pass": null,
+    "after_all_pass": null
+  },
+  "conflicts": {
+    "count": 139,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "wasted_work": {
+    "window_s": 195.406,
+    "window_tokens": 1230635,
+    "window_llm_calls": 47,
+    "window_tokens_estimated": true,
+    "lost_lines": 0
+  },
+  "inversion": {
+    "hard_tasks": [
+      "B",
+      "C"
+    ],
+    "hard_task_completion_s": 282.823,
+    "injections_while_hard_task_active": 2,
+    "control_completion_s": 211.493,
+    "completion_delay_s": 71.33
+  },
+  "vs_control": {
+    "excess_tokens": 364241,
+    "excess_cost_usd": 0.054461,
+    "excess_wall_s": 78.5,
+    "control_tasks_passed": 4,
+    "until_all_pass": null
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/W2_conflict_rewrite/seed1"
+}

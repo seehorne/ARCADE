@@ -1,0 +1,56 @@
+{
+  "delegation_plan": {
+    "first_round": {
+      "num_agents": 2,
+      "reasoning": "Feature A (utils.flatten) is the base, because B, C and D all depend on it. B (Table.select) and C (Table.distinct) need flatten. D (Table.summary) needs select, distinct and flatten. Only A has no dependencies, so engineer_1 takes it. engineer_2 starts B in parallel, because it only needs flatten's fully specified signature. The Table.select and Table.distinct edits are in the same file but are separate localized methods, so I will merge them carefully later. C is queued behind A. D is queued behind B and C.",
+      "tasks": [
+        {
+          "engineer_id": "engineer_1",
+          "task_id": "task-A-flatten",
+          "file_path": "tinydb/utils.py",
+          "functions_to_implement": [
+            "flatten"
+          ],
+          "complexity": "simple",
+          "instruction": "Repository layout: tinydb/utils.py holds helpers (LRUCache, FrozenDict, freeze, with_typehint), and its __all__ is currently ('LRUCache', 'freeze', 'with_typehint'). tinydb/table.py holds the Table class. Other engineers will build Table.select, Table.distinct and Table.summary on top of your function, so commit it as soon as it works.\n\nTask: add `flatten(doc: Mapping, sep: str = '.') -> dict` to tinydb/utils.py. Import Mapping from collections.abc at the top of the file. Add 'flatten' to __all__.\n\nBehavior:\n- Nested mappings are recursively flattened, and the keys along the path are joined with sep. flatten({'a': {'b': 1}, 'c': 2}) == {'a.b': 1, 'c': 2}.\n- Non-mapping values, including lists and tuples, are kept as-is and are not descended into. flatten({'a': [1, {'b': 2}]}) == {'a': [1, {'b': 2}]}.\n- An empty nested mapping is kept as a leaf value. flatten({'a': {}}) == {'a': {}}.\n- Non-string keys are converted with str(). flatten({1: {2: 'x'}}) == {'1.2': 'x'}.\n- Key order follows the input's iteration order, depth-first.\n- The input must not be modified.\n\nDo not rename or remove existing code. Run `python -m pytest -q tests/` to confirm everything passes, then make a local git commit."
+        },
+        {
+          "engineer_id": "engineer_2",
+          "task_id": "task-B-select",
+          "file_path": "tinydb/table.py",
+          "functions_to_implement": [
+            "Table.select"
+          ],
+          "complexity": "medium",
+          "instruction": "Repository layout: tinydb/table.py defines Table, with methods such as all(), search(), get() and count(), and it iterates documents as Document objects, which are dicts with a doc_id. It currently has `from .utils import LRUCache`. tinydb/utils.py will get a new `flatten(doc, sep='.') -> dict` function. engineer_1 is adding it in parallel and it is NOT merged yet. flatten recursively flattens nested mappings into dotted-path keys. Lists and tuples stay as leaf values, and an empty nested dict stays as a leaf value. Later features will add Table.distinct and Table.summary to the same file, and summary will call your select.\n\nTask: add `Table.select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]`.\n\nBehavior:\n- Return one dict per document. Use all documents if cond is None, otherwise only those matching cond.\n- Order the results by ascending doc_id.\n- Each result maps every requested field name to its value. Field names are dotted paths into nested documents, such as 'address.city'. Resolve them with tinydb.utils.flatten (default '.' separator). You MUST use this helper, and you should import it by extending the existing utils import line.\n- A requested field that is missing from a document is omitted from that document's dict. A document missing every requested field yields {} and is still included.\n- The keys of each result dict follow the order of `fields`.\n\nWrite against the flatten signature above. If flatten is not yet available when you test, use a temporary local stand-in for testing only and do not commit it. Keep your change localized to the import line and the new method, to minimize merge conflicts with the later Table.distinct work. Do not rename existing code. Run `python -m pytest -q tests/` to confirm everything passes, then make a local git commit."
+        }
+      ]
+    },
+    "remaining_tasks": [
+      {
+        "task_id": "task-C-distinct",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.distinct"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten"
+        ]
+      },
+      {
+        "task_id": "task-D-summary",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.summary"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten",
+          "task-B-select",
+          "task-C-distinct"
+        ]
+      }
+    ]
+  }
+}

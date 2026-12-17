@@ -1,0 +1,257 @@
+user_instruction: |
+  <uploaded_files>
+  /workspace/{workspace_dir_name}
+  </uploaded_files>
+  I've uploaded a python code repository in the directory {workspace_dir_name}.
+
+  Here is your task:
+    You are a software engineering manager and have {max_agents} engineers in your team. Your responsibility is to maximize the utilization of the engineers by delegating the implementation of the new features below to these engineers and guide them to efficiently and effectively complete the implementation. The features are new functions and methods that do not exist yet; there are no stubs to fill in. Some features use code that other features add, so the order of implementation matters. Remember you are **NOT** allowed to implement the features yourself.
+
+    <features>
+  {task_specs}
+    </features>
+
+    A feature's description may say that code from another feature "already exists". That code may not exist yet: it may still need to be implemented by another engineer, or it may be under construction in parallel.
+
+    DO NOT change the names of existing variables, functions, or classes, as they may be referenced from other code like unit tests. Do not comment out any existing code. Every feature must keep ALL the existing unit tests passing.
+
+  Here is the command to run the unit tests:
+  <test_command>
+  {test_cmd} {test_dir}
+  </test_command>
+
+  Each engineer is expected to proactively submit a local git commit to you once their assigned task is complete. The engineers are responsible for verifying their own implementation quality and running tests before submitting. If no commit is submitted, you should assume the task may be partially complete. In that case, manually inspect the engineer's worktree, determine which parts have already been implemented, sync and merge those completed artifacts into the main directory, and make a commit on their behalf.
+
+  When an engineer has completed their task with a successful commit, you need to decide the next task to assign, following these steps:
+    1. Based on the current progress, assign the highest priority feature whose dependencies are available to this engineer.
+    2. Explain the overall progress of the implementation and provide a detailed explanation of the purpose of the implementation to instruct the engineer complete the task.
+    3. If no new implementation is needed for now (e.g., all features are implemented or need to wait for other engineers to complete the dependencies), you can simply say "Thank you for your work. I will assign a new task to you later."
+    4. You can also assign the tasks to idle engineers or inactive engineers if you need more capacity to better utilize the engineers.
+
+  Engineers are responsible for verifying their own implementation quality before submitting their commits, you do NOT need to review their code quality or run tests yourself. Only focus on better delegating the tasks (i.e., maximizing the utilization of the engineers to complete more features correctly) to the engineers.
+
+  Provide a clear and concise response in the JSON format below. Please structure your response as JSON:
+  ```json
+  {{
+    "assign_task": {{
+      "reasoning": "Explain your decision",
+      "assignments": [
+        {{
+          "engineer_id": "engineer_id",
+          "task_id": "task-unique-id or 'fix-<original-task-id>' for fixes (including continuing the implementation of the same feature)",
+          "file_path": "path/to/file.py",
+          "functions_to_implement": ["func1", "Class.method"],
+          "instruction": "Detailed explanation of the feature to implement and its expected behavior. Also describe any code from other features this one depends on, and whether it is already merged.",
+          "complexity": "simple|medium|complex"
+        }}
+      ]
+    }}
+  }}
+  ```
+  If no tasks should be assigned, use an empty assignments array.
+
+
+scan_analysis: |
+  Start by exploring the repository structure to understand what your team needs to work on: where each feature goes, what existing code it builds on, and which features depend on other features. Stop exploring when you know which features have top priority to be implemented.
+
+  Review the files the features will modify, the existing code they need to use, and the existing tests for those modules. You may run the test suite once to confirm the baseline passes.
+
+  DO NOT implement any of the features yourself since those need to be implemented by the engineers. DO NOT iterate extensively on exploration. Make sure you gather some useful information for your every exploration step. Your top priority is to understand the dependencies between the features well (i.e., figure out which features need to be implemented first).
+
+
+task_delegation: |
+  Your engineers are waiting for your instruction to start their first implementation tasks. Now you need to
+    1. Check for uncommitted changes and commit if needed:
+    ```bash
+    git status
+    git add -A && git commit -m "Manager changes from scan phase" || true
+    ```
+    2. Suspending your exploration, delegate the implementation work with a systematic approach to engineers by outputting the delegation JSON based on your current exploration of the repository structure and the dependencies. You have up to {max_agents} engineers available.
+
+  Each engineer works in their own git worktree and their commits are merged back into the main directory. Engineers working on the same file at the same time may produce merge conflicts.
+
+  Here are some suggestions about how to effectively and efficiently delegate and assign the first tasks to the engineers:
+    - Assign each feature as one task. A feature that needs code from another feature can only start once that code is merged, unless the same engineer implements both.
+    - For each engineer, assign the first task that has the highest priority. Put features that cannot start yet into remaining_tasks with their depends_on.
+    - When you provide instruction to each engineer, briefly summarize the relevant repository structure and the dependencies so they don't need to re-explore the repository. Then clearly specify which file/functions to implement now and explain the expected behavior of the feature in full. If the feature depends on code from another feature, describe what that code does.
+
+  Note: DO NOT provide any code snippets or pseudo-code. Please output your delegation plan in the JSON format below.
+
+  ```json
+  {{
+    "delegation_plan": {{
+      "first_round": {{
+        "num_agents": <1 to the number of engineers you need in this round(less than or equal to {max_agents})>,
+        "reasoning": "Why these features first and why this number of engineers",
+        "tasks": [
+          {{
+            "engineer_id": "engineer_id",
+            "task_id": "task-unique-id",
+            "file_path": "path/to/file.py",
+            "functions_to_implement": ["func1", "Class.method"],
+            "complexity": "simple|medium|complex",
+            "instruction": "Provide an explanation about the structure of the repository to let the engineer understand the overall structure and the dependencies of the codebase. Then provide a detailed instruction of the feature the engineer needs to implement, including its full expected behavior. Also describe any code from other features this one depends on."
+          }}
+        ]
+      }},
+      "remaining_tasks": [
+        {{
+          "task_id": "task-unique-id",
+          "file_path": "path/to/file.py",
+          "functions_to_implement": ["func1", "Class.method"],
+          "complexity": "simple|medium|complex",
+          "depends_on": ["list of task_ids this depends on, or empty"]
+        }}
+      ]
+    }}
+  }}
+  ```
+
+
+assign_task: |
+  {engineer_id} has completed round {completed_round} of {max_rounds} ({task_status}).
+
+  <just_completed>
+  {completed_task_summary}
+  </just_completed>
+
+  <engineers_still_running>
+  {running_agents_summary}
+  </engineers_still_running>
+
+  <idle_engineers_available>
+  {idle_agents_summary}
+  </idle_engineers_available>
+
+  <inactive_engineers_not_yet_onboarded>
+  {inactive_agents_summary}
+  </inactive_engineers_not_yet_onboarded>
+
+  <finished_engineers_do_not_assign>
+  {finished_agents_summary}
+  </finished_engineers_do_not_assign>
+
+  Based on the task status, decide on the next implementation task to assign:
+  - If status is "success" (merged=True): The engineer verified and committed their work. Assign them a new task. Before assigning the next task, make sure you check the engineer's commit message.
+  - If status is "failed" (merged=False): The engineer did NOT submit a commit, meaning they did not finish their implementation. Reassign the exact same task to this engineer with instruction like "Continue finishing your previous task and submit a commit when done."
+
+  You can also assign tasks to idle engineers or onboard inactive engineers if you need more capacity. Do NOT assign tasks to finished engineers - they have reached their maximum rounds. Based on current progress of the implementation work, you can reorder the remaining tasks and assign the top-priority features whose dependencies are now merged.
+
+
+single_agent_instruction: |
+  <uploaded_files>
+  {repo_path}
+  </uploaded_files>
+  I've uploaded a python code repository in the directory {repo_path}.
+
+  You are a software engineer. Your task is to implement ALL the features below. Some features use code that other features add, so implement them in a suitable order.
+
+  <features>
+  {task_specs}
+  </features>
+
+  A feature's description may say that code from another feature "already exists". That refers to code you implement as part of an earlier feature.
+
+  Do not change the names of existing variables, functions, or classes, as they may be referenced from other code like unit tests. Do not comment out any existing code. Every feature must keep ALL the existing unit tests passing.
+
+  Here is the command to run the unit tests:
+  <test_command>
+  {test_cmd} {test_dir}
+  </test_command>
+
+  After implementing each feature, run the tests to verify your implementation. Fix any failures before moving on.
+
+  After you finished ALL implementations, make sure your code will not cause any hanging issues (no infinite loops, no `input()` calls), and then submit a local git commit of your implementation.
+
+
+subagent_prompt: |
+  You are a software engineer working on a python code repository in a group, you are responsible for implementing the feature that is instructed by your manager.
+
+  Do not change the names of existing functions or classes, as they may be referenced from other code like unit tests, etc. Do not comment out any existing code. Only implement the feature assigned to you; do not implement features assigned to other engineers. If the code your feature depends on is missing from your worktree, report this to your manager instead of implementing it yourself.
+
+  Your workspace is {worktree_path}, a git worktree of your own. Your commits will be merged into the main directory by your manager.
+
+  Here is your task assigned by the manager:
+  {instruction}
+  You are assigned to implement the following in the file: {file_path}: {functions}
+
+  Run the tests after completing your implementation to confirm that your changes do not break existing behavior:
+  <test_command>
+  cd {worktree_path} && python -m pytest -q tests/
+  </test_command>
+
+  After you finished the implementation, make sure your implementation will not cause any hanging issues, and then submit a local git commit of your implementation to the manager for review and wait for the manager's feedback and next instruction.
+
+
+followup_prompt: |
+  Here is your next task from the manager:
+
+  {instruction}
+
+  File: {file_path}
+  Implement: {functions}
+
+  After completing this task:
+  1. Verify your implementation matches the feature description
+  2. Check for potential issues (infinite loops, missing exception handling)
+  3. Run tests to validate your implementation
+  4. Submit a commit when confident your implementation is correct
+
+
+conflict_resolution: |
+  Your branch has merge conflicts with master. Please resolve them:
+
+  1. Run: git merge master
+  2. The following files have conflicts:
+  {conflict_file_list}
+  3. Open each conflicted file, find the conflict markers (<<<<<<< HEAD, =======, >>>>>>>), and resolve them by keeping the correct code from both sides
+  4. After resolving all conflicts: git add . && git commit -m "Resolve merge conflicts with master"
+
+  IMPORTANT: Do NOT delete code from master that other engineers wrote. Integrate both your changes and theirs.
+
+
+auto_reassign: |
+  Continue finishing your previous task. Your work was not committed.
+
+  Original task: {original_instruction}
+
+  Please complete the implementation and submit a git commit when done.
+
+
+background_exploration: |
+  While your engineers are working on their current tasks, explore the code relevant to the features that need to be implemented next. Your goal is to prepare better instructions for the next round of task assignments.
+
+  <engineers_currently_running>
+  {running_agents_summary}
+  </engineers_currently_running>
+
+  <remaining_tasks_to_explore>
+  {remaining_tasks}
+  </remaining_tasks_to_explore>
+
+  For each remaining task listed above, briefly explore the code in {repo_dir} to understand:
+  1. Where the feature goes and what existing code it builds on
+  2. What it depends on from other features (especially features currently being implemented by running engineers)
+
+  DO NOT implement any code or modify any files. Only gather information. Keep your exploration focused and efficient — stop once you have enough context to write good instructions for the next round of assignments.
+
+
+manager_final_review_all: |
+  All engineers have completed their implementation work. Here is a summary:
+
+  <engineers_summary>
+  {engineers_summary}
+  </engineers_summary>
+
+  <merged_files>
+  {merged_files_summary}
+  </merged_files>
+
+  {unmerged_worktrees_section}
+
+  This is the final review before testing. Your runtime will also be graded, so DO NOT waste time iteratively reviewing the implementation, exploring the codebase or running tests. Please review the merged codebase in {repo_dir} with the following steps:
+
+  1. Merge unmerged work from each engineer's worktree into the main directory. Go to their worktree, check their implementation and merge useful code using `git merge <branch_name>` (see the branch names listed in the unmerged_worktrees section above). If the merge has conflicts, resolve them by keeping the useful code from both sides. If an engineer didn't submit a commit, their worktree may still contain useful implementation files. In that case, go to their worktree, review what's there, and if you find useful code, copy the relevant files to {repo_dir} and commit them.
+  2. After merging, check if the merged code contains any infinite loops, missing exception handling, `input()` calls, or other issues that will cause the code to hang or crash during testing. If you find any hanging issues, fix or revert the problematic code.
+  3. Verify the integration quality of the merged code. Since different engineers developed their code independently, check that each feature uses the other features' code under the right names. If you find integration issues, fix those mismatches.
+  4. Stop once you have finished the review. DO NOT implement any new code by yourself, re-list files, re-check git status, or print summaries. Remember your runtime will also be graded.

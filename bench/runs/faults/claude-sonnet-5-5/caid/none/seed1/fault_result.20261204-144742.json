@@ -1,0 +1,113 @@
+{
+  "valid": true,
+  "fault": "none",
+  "failure_mode": "control",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": false,
+    "trigger_expired": false,
+    "triggered_at_s": null,
+    "first_injection_s": null,
+    "steps": [],
+    "steps_not_landed": 0,
+    "progress_events": 3,
+    "progress_after_injection": null,
+    "exercised": false,
+    "injector_errors": [],
+    "probe_count": 13,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 76.055,
+      "B": 76.055,
+      "C": 211.493,
+      "D": 211.493
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1433994,
+    "cost_usd": 0.66195,
+    "wall_s": 203.8
+  },
+  "phases": {
+    "cutoff": "every task passes in some commit of the saved repo (commits.py), capped at the integration point",
+    "cutoff_s": 187.791,
+    "integration_all_pass_s": 211.493,
+    "run_end_s": 214.792,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "commit_cutoff": {
+      "task_pass_t": {
+        "A": 1796404024.0,
+        "B": 1796404052.0,
+        "C": 1796404092.0,
+        "D": 1796404165.0
+      },
+      "reopened_after_t": {
+        "A": 0.0,
+        "B": 0.0,
+        "C": 0.0,
+        "D": 0.0
+      },
+      "commits": 17,
+      "commits_tested": 17,
+      "cutoff_t": 1796404165.0,
+      "source": "first passing commit per task on any branch of the saved repo (container clock)",
+      "task_pass_s": {
+        "A": 46.791,
+        "B": 74.791,
+        "C": 114.791,
+        "D": 187.791
+      }
+    },
+    "until_all_pass": {
+      "wall_s": 187.791,
+      "llm_calls": 55,
+      "llm_calls_by_agent": {
+        "engineer_1": 19,
+        "engineer_2": 20,
+        "manager": 16
+      },
+      "tokens": 1359694,
+      "cost_usd": 0.627652
+    },
+    "after_all_pass": {
+      "wall_s": 27.001,
+      "llm_calls": 3,
+      "llm_calls_by_agent": {
+        "engineer_2": 1,
+        "manager": 2
+      },
+      "tokens": 74300,
+      "cost_usd": 0.034298
+    }
+  },
+  "conflicts": {
+    "count": 37,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/none/seed1"
+}

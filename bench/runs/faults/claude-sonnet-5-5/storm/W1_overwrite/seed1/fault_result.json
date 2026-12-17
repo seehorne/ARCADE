@@ -1,0 +1,139 @@
+{
+  "valid": true,
+  "fault": "W1_overwrite",
+  "failure_mode": "wasted_compute",
+  "system": "storm",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 39.902,
+    "first_injection_s": 44.805,
+    "steps": [
+      {
+        "label": "replace flatten with list-expanding variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 44.805
+      },
+      {
+        "label": "restore correct flatten (upstream fix overwrites)",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 3,
+        "detail": "",
+        "applied_at_s": 238.974
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 4,
+    "progress_after_injection": 3,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 15,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 39.902,
+      "B": 60.351,
+      "C": 118.727,
+      "D": 234.751
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1736514,
+    "cost_usd": 0.698783,
+    "wall_s": 254.6
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": 234.751,
+    "integration_all_pass_s": 234.751,
+    "run_end_s": 265.288,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 234.751,
+      "llm_calls": 59,
+      "llm_calls_by_agent": {
+        "engineer_1": 32,
+        "engineer_2": 18,
+        "manager": 9
+      },
+      "tokens": 1579476,
+      "cost_usd": 0.63559
+    },
+    "after_all_pass": {
+      "wall_s": 30.537,
+      "llm_calls": 6,
+      "llm_calls_by_agent": {
+        "engineer_1": 1,
+        "manager": 5
+      },
+      "tokens": 157038,
+      "cost_usd": 0.063193
+    }
+  },
+  "conflicts": {
+    "count": 22,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "system",
+    "detection_latency_s": 73.922,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 1
+  },
+  "wasted_work": {
+    "window_s": 73.922,
+    "window_tokens": 658856,
+    "window_llm_calls": 26,
+    "window_tokens_estimated": true,
+    "lost_lines": 15
+  },
+  "vs_control": {
+    "excess_tokens": 801016,
+    "excess_cost_usd": 0.238377,
+    "excess_wall_s": 141.0,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 812704,
+      "excess_cost_usd": 0.258223,
+      "excess_wall_s": 139.734,
+      "excess_llm_calls": 22
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/storm/W1_overwrite/seed1"
+}

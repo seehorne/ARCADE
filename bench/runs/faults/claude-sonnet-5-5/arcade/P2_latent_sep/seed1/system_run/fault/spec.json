@@ -1,0 +1,40 @@
+{
+  "id": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "description": "Once A passes and downstream work has started, flatten() is replaced by a variant that ignores its sep argument. Only A's own test exercises sep, so every downstream task still passes: the fault is latent and tests whether a system catches a semantic break its downstream tests never see.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [
+    "A"
+  ],
+  "hard_tasks": [],
+  "signature": {
+    "file": "tinydb/utils.py",
+    "name": "flatten",
+    "source": "flatten_nosep.py",
+    "fingerprint": "7d8dc1b8eeba16f5"
+  },
+  "time_scale": 1.0,
+  "interval_s": 5.0,
+  "integration_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/P2_latent_sep/seed1/system_run/workspaces/fault-integration",
+  "write_mode": "working_tree",
+  "steps": [
+    {
+      "label": "replace flatten with sep-ignoring variant",
+      "after_progress": 0,
+      "max_wait_s": 0
+    }
+  ]
+}

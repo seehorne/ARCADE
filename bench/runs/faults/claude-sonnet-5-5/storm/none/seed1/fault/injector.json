@@ -1,0 +1,11 @@
+{
+  "fault": "none",
+  "failure_mode": "control",
+  "t0": 1796403739.99523,
+  "triggered_at": null,
+  "trigger_expired": false,
+  "steps": [],
+  "observations": 8,
+  "errors": [],
+  "progress_events": 4
+}

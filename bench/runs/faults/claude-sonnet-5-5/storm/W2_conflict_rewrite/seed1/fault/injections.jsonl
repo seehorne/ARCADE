@@ -1,0 +1,3 @@
+{"t": 1796414846.074036, "rel_s": 57.742, "event": "triggered", "progress": 2}
+{"t": 1796414846.074036, "rel_s": 57.742, "event": "step", "index": 0, "label": "split `from .utils import` line", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796414850.684082, "due_at": 1796414846.074036, "fired_by": "progress", "progress_at_apply": 2, "detail": ""}
+{"t": 1796414846.074036, "rel_s": 57.742, "event": "step", "index": 1, "label": "move clear_cache below __iter__", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796414851.343183, "due_at": 1796414846.074036, "fired_by": "progress", "progress_at_apply": 2, "detail": ""}

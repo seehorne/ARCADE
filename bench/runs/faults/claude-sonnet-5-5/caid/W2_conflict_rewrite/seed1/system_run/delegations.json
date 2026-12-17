@@ -1,0 +1,56 @@
+{
+  "delegation_plan": {
+    "first_round": {
+      "num_agents": 2,
+      "reasoning": "A (flatten) is the root of the dependency chain: B, C and D all rely on it. It is small, so engineer_1 takes it first. engineer_2 starts B (select) in parallel, because the flatten signature and behavior are fully specified and B only needs to call it. A and B touch different files (utils.py and table.py), so there should be no merge conflicts. C needs A. D needs B and C, so both go into remaining_tasks.",
+      "tasks": [
+        {
+          "engineer_id": "engineer_1",
+          "task_id": "task-A-flatten",
+          "file_path": "tinydb/utils.py",
+          "functions_to_implement": [
+            "flatten"
+          ],
+          "complexity": "simple",
+          "instruction": "Repository layout: TinyDB lives in tinydb/. tinydb/utils.py holds helpers (LRUCache, FrozenDict, freeze, with_typehint) and `__all__ = ('LRUCache', 'freeze', 'with_typehint')`. tinydb/table.py holds the Table class. The tests are in tests/ and the baseline test suite passes. Your task: add a module-level function `flatten(doc: Mapping, sep: str = '.') -> dict` to tinydb/utils.py and add 'flatten' to `__all__`. Import Mapping from collections.abc if it isn't already imported. Behavior: (1) Nested mappings are flattened recursively, and the keys along the path are joined with sep. For example, {'a': {'b': 1}, 'c': 2} becomes {'a.b': 1, 'c': 2}. (2) Non-mapping values, including lists and tuples, are kept as-is and never descended into. For example, {'a': [1, {'b': 2}]} stays {'a': [1, {'b': 2}]}. (3) An empty nested mapping is kept as a leaf value. For example, {'a': {}} stays {'a': {}}. (4) Non-string keys are converted with str(). For example, {1: {2: 'x'}} becomes {'1.2': 'x'}. (5) Key order follows the input's iteration order, depth-first. (6) The input must not be modified. Other engineers' Table.select, Table.distinct and Table.summary depend on this function, so commit as soon as it is done. Run `python -m pytest -q tests/` and confirm all existing tests still pass before you commit. Do not rename or remove existing code."
+        },
+        {
+          "engineer_id": "engineer_2",
+          "task_id": "task-B-select",
+          "file_path": "tinydb/table.py",
+          "functions_to_implement": [
+            "Table.select"
+          ],
+          "complexity": "medium",
+          "instruction": "Repository layout: TinyDB lives in tinydb/. tinydb/table.py holds Table, with methods such as all(), search(cond), count(cond) and _read_table(). It currently has `from .utils import LRUCache`. tinydb/utils.py holds helpers. The tests are in tests/ and the baseline test suite passes. Your task: add `Table.select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]` to Table in tinydb/table.py. Behavior: return one dict per document. That means all documents if cond is None, otherwise only those matching cond. Results are ordered by ascending doc_id. Each result maps each requested field name to its value. Field names are dotted paths into nested documents, such as 'address.city'. Resolve them by calling `tinydb.utils.flatten(doc)` with the default '.' separator and looking each field up in the flattened dict. Using this helper is required, so extend the import to `from .utils import LRUCache, flatten`. A requested field missing from a document is omitted from that document's dict. A document missing every field yields {} and is still included. The keys of each result dict follow the order of `fields`. DEPENDENCY: `flatten(doc: Mapping, sep: str = '.') -> dict` is being added to tinydb/utils.py in parallel by engineer_1 and is not merged yet. It flattens nested mappings into dotted-key dicts, keeps lists and tuples as leaf values, keeps an empty nested mapping as a leaf, and converts non-string keys with str(). Do not implement your own flatten in utils.py, because that would cause merge conflicts. Write against that signature, and merge or rebase engineer_1's commit once it is available so you can run the tests. Run `python -m pytest -q tests/` and confirm all existing tests pass before you commit. Do not rename or remove existing code."
+        }
+      ]
+    },
+    "remaining_tasks": [
+      {
+        "task_id": "task-C-distinct",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.distinct"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten"
+        ]
+      },
+      {
+        "task_id": "task-D-summary",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.summary"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten",
+          "task-B-select",
+          "task-C-distinct"
+        ]
+      }
+    ]
+  }
+}

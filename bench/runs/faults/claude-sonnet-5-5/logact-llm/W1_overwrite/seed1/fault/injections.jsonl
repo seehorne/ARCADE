@@ -1,0 +1,3 @@
+{"t": 1797369974.445214, "rel_s": 54.588, "event": "triggered", "progress": 2}
+{"t": 1797369974.445214, "rel_s": 54.588, "event": "step", "index": 0, "label": "replace flatten with list-expanding variant", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1797369977.243103, "due_at": 1797369974.445214, "fired_by": "progress", "progress_at_apply": 2, "detail": ""}
+{"t": 1797370045.308815, "rel_s": 125.451, "event": "step", "index": 1, "label": "restore correct flatten (upstream fix overwrites)", "after_progress": 2, "max_wait_s": 240, "status": "applied", "attempts": 1, "applied_at": 1797370048.693027, "due_at": 1797370045.308815, "fired_by": "progress", "progress_at_apply": 4, "detail": ""}

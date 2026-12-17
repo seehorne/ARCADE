@@ -4,3 +4,5 @@ pyyaml
 mini-swe-agent>=2.4
 # litellm imports this whenever tools are passed but does not declare it
 mcp
+# property tests of the Part 3 rollback planner (bench/recovery_tests)
+hypothesis

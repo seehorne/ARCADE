@@ -1,0 +1,2 @@
+{"t": 1796413929.788713, "rel_s": 42.052, "event": "triggered", "progress": 1}
+{"t": 1796413929.788713, "rel_s": 42.052, "event": "step", "index": 0, "label": "replace flatten with list-expanding variant", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796413935.257855, "due_at": 1796413929.788713, "fired_by": "progress", "progress_at_apply": 1, "detail": ""}

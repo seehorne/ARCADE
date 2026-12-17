@@ -1,0 +1,134 @@
+{
+  "valid": true,
+  "fault": "W2_conflict_rewrite",
+  "failure_mode": "wasted_compute",
+  "system": "arcade",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 26.441,
+    "first_injection_s": 28.465,
+    "steps": [
+      {
+        "label": "split `from .utils import` line",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "B: worktree only",
+        "applied_at_s": 28.465
+      },
+      {
+        "label": "move clear_cache below __iter__",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "B: worktree only",
+        "applied_at_s": 28.892
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 4,
+    "progress_after_injection": 3,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 13,
+    "probe_interval_s": 5.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 19.132,
+      "B": 57.157,
+      "C": 49.684,
+      "D": 82.608
+    },
+    "completion_order": [
+      "A",
+      "C",
+      "B",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 168358,
+    "cost_usd": 0.154488,
+    "wall_s": 84.552
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe",
+    "cutoff_s": 82.608,
+    "run_end_s": 82.608,
+    "tokens_estimated": false,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 82.608,
+      "llm_calls": 28,
+      "llm_calls_by_agent": {
+        "A": 4,
+        "B": 9,
+        "C": 6,
+        "D": 9
+      },
+      "tokens": 168358,
+      "cost_usd": 0.154488
+    },
+    "after_all_pass": {
+      "wall_s": 0.0,
+      "llm_calls": 0,
+      "llm_calls_by_agent": {},
+      "tokens": 0,
+      "cost_usd": 0.0
+    }
+  },
+  "conflicts": {
+    "count": 1,
+    "source": "ARCADE command-output heuristic (README)"
+  },
+  "wasted_work": {
+    "window_s": 28.691,
+    "window_tokens": 54046,
+    "window_llm_calls": 8,
+    "window_tokens_estimated": false,
+    "lost_lines": 4
+  },
+  "inversion": {
+    "hard_tasks": [
+      "B",
+      "C"
+    ],
+    "hard_task_completion_s": 57.157,
+    "injections_while_hard_task_active": 2,
+    "control_completion_s": 61.979,
+    "completion_delay_s": -4.822
+  },
+  "vs_control": {
+    "excess_tokens": 61974,
+    "excess_cost_usd": 0.027272,
+    "excess_wall_s": -1.419,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 61974,
+      "excess_cost_usd": 0.027272,
+      "excess_wall_s": -1.19,
+      "excess_llm_calls": 5
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/W2_conflict_rewrite/seed1"
+}

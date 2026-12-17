@@ -1,0 +1,25 @@
+{
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "t0": 1797368730.672357,
+  "triggered_at": 1797368768.830684,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "replace flatten with sep-ignoring variant",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1797368772.8054788,
+      "due_at": 1797368768.830684,
+      "fired_by": "progress",
+      "progress_at_apply": 2,
+      "detail": ""
+    }
+  ],
+  "observations": 8,
+  "errors": [],
+  "progress_events": 4
+}

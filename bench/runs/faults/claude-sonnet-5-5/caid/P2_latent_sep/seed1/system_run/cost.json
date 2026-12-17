@@ -1,0 +1,168 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "manager": {
+    "cost": 0.1875667,
+    "prompt_tokens": 437731,
+    "completion_tokens": 9580,
+    "total_tokens": 447311,
+    "duration": 107.54297700000001,
+    "operations": {
+      "analysis": {
+        "cost": 0.010063500000000001,
+        "tokens": 27405,
+        "duration": 8.864908
+      },
+      "delegation": {
+        "cost": 0.024955199999999997,
+        "tokens": 32655,
+        "duration": 14.403484
+      },
+      "assign_task": {
+        "cost": 0.11460899999999999,
+        "tokens": 316142,
+        "duration": 78.484937
+      },
+      "review": {
+        "cost": 0.0,
+        "tokens": 0,
+        "duration": 0.0
+      },
+      "final_review": {
+        "cost": 0.01184750000000001,
+        "tokens": 33214,
+        "duration": 5.789648
+      },
+      "exploration": {
+        "cost": 0.026091500000000004,
+        "tokens": 37895,
+        "duration": 15.559003
+      }
+    }
+  },
+  "subagents": {
+    "engineer_1": {
+      "cost": 0.21379330000000005,
+      "prompt_tokens": 556295,
+      "completion_tokens": 8008,
+      "total_tokens": 564303,
+      "iterations_total": 24,
+      "max_iterations_per_task": 80,
+      "duration": 117.401491,
+      "tasks_completed": 5,
+      "tasks_successful": 5,
+      "tasks": [
+        {
+          "round": 1,
+          "task_id": "feature-A-flatten",
+          "actual_iterations": 6,
+          "cost": 0.06519160000000002,
+          "duration": 31.068073,
+          "success": true,
+          "file_path": "tinydb/utils.py"
+        },
+        {
+          "round": 2,
+          "task_id": "feature-C-distinct",
+          "actual_iterations": 9,
+          "cost": 0.08878150000000001,
+          "duration": 52.538447,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 3,
+          "task_id": "feature-C-distinct",
+          "actual_iterations": 4,
+          "cost": 0.02597730000000001,
+          "duration": 18.642224,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 4,
+          "task_id": "feature-C-distinct",
+          "actual_iterations": 3,
+          "cost": 0.019150100000000003,
+          "duration": 8.572333,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 5,
+          "task_id": "feature-C-distinct",
+          "actual_iterations": 2,
+          "cost": 0.014692800000000006,
+          "duration": 6.580414,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        }
+      ]
+    },
+    "engineer_2": {
+      "cost": 0.29628140000000003,
+      "prompt_tokens": 830582,
+      "completion_tokens": 11466,
+      "total_tokens": 842048,
+      "iterations_total": 31,
+      "max_iterations_per_task": 80,
+      "duration": 198.02472600000002,
+      "tasks_completed": 5,
+      "tasks_successful": 4,
+      "tasks": [
+        {
+          "round": 1,
+          "task_id": "feature-B-select",
+          "actual_iterations": 7,
+          "cost": 0.08158280000000001,
+          "duration": 45.261815,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 2,
+          "task_id": "feature-D-summary",
+          "actual_iterations": 8,
+          "cost": 0.06549370000000002,
+          "duration": 43.863449,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 3,
+          "task_id": "fix-feature-A-flatten",
+          "actual_iterations": 8,
+          "cost": 0.06790120000000002,
+          "duration": 53.544872,
+          "success": true,
+          "file_path": "tinydb/utils.py"
+        },
+        {
+          "round": 4,
+          "task_id": "fix-feature-C-distinct",
+          "actual_iterations": 6,
+          "cost": 0.06345709999999999,
+          "duration": 43.999683,
+          "success": true,
+          "file_path": "tinydb/table.py"
+        },
+        {
+          "round": 5,
+          "task_id": "fix-feature-C-distinct",
+          "actual_iterations": 2,
+          "cost": 0.01784659999999999,
+          "duration": 11.354907,
+          "success": false,
+          "file_path": "tinydb/table.py"
+        }
+      ]
+    }
+  },
+  "total": {
+    "cost": 0.6976414,
+    "prompt_tokens": 1824608,
+    "completion_tokens": 29054,
+    "total_tokens": 1853662,
+    "duration": 422.9691940000001,
+    "wall_clock_duration": 300.692979
+  }
+}

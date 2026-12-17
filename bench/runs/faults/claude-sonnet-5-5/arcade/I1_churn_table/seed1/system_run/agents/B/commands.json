@@ -1,0 +1,85 @@
+[
+ {
+  "step": 1,
+  "command": "arcade-pull A",
+  "started_at": 1796423091.051716,
+  "finished_at": 1796423116.570555,
+  "wall_time_s": 25.63217,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled A@v1 into your workspace. Files changed: tinydb/utils.py.\n",
+  "changed_source_files": [
+   "tinydb/utils.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 2,
+  "command": "grep -n \"def flatten\" -A25 tinydb/utils.py; grep -n \"^from\\|^import\\|def search\\|def all\\|def get\\b\" tinydb/table.py; grep -n \"def all\" -A12 tinydb/table.py",
+  "started_at": 1796423119.242563,
+  "finished_at": 1796423119.293013,
+  "wall_time_s": 0.053932,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "172:def flatten(doc: abc.Mapping, sep: str = '.') -> dict:\n173-    \"\"\"\n174-    Flatten nested mappings into a single-level dict.\n175-\n176-    Keys along the path are joined with ``sep``. Non-mapping values (including\n177-    lists and tuples) are kept as-is. Empty nested mappings are kept as leaves.\n178-\n179-    >>> flatten({'a': {'b': 1}, 'c': 2})\n180-    {'a.b': 1, 'c': 2}\n181-    \"\"\"\n182-    result = {}\n183-\n184-    def _walk(mapping, prefix):\n185-        for key, value in mapping.items():\n186-            path = prefix + sep + str(key) if prefix is not None else str(key)\n187-            if isinstance(value, abc.Mapping) and len(value) > 0:\n188-                _walk(value, path)\n189-            else:\n190-                result[path] = value\n191-\n192-    _walk(doc, None)\n193-    return result\n6:from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping\n7:from typing import (\n15:from .queries import QueryLike\n16:from .storages import Storage\n17:from .utils import LRUCache\n235:    def all(self) -> list[Document]:\n249:    def search(self, cond: QueryLike) -> list[Document]:\n300:    def get(self) -> NoReturn: ...\n303:    def get(\n308:    def get(\n313:    def get(\n318:    def get(\n323:    def get(\n328:    def get(\n333:    def get(\n337:    def get(\n235:    def all(self) -> list[Document]:\n236-        \"\"\"\n237-        Get all documents stored in the table.\n238-\n239-        :returns: a list with all documents.\n240-        \"\"\"\n241-\n242-        # iter(self) (implemented in Table.__iter__ provides an iterator\n243-        # that returns all documents in this table. We use it to get a list\n244-        # of all documents by using the ``list`` constructor to perform the\n245-        # conversion.\n246-\n247-        return list(iter(self))\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 3,
+  "command": "sed -n 5,18p tinydb/table.py; sed -n 249,300p tinydb/table.py",
+  "started_at": 1796423122.09121,
+  "finished_at": 1796423122.157311,
+  "wall_time_s": 0.071489,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "\nfrom collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping\nfrom typing import (\n    NoReturn,\n    Optional,\n    Union,\n    cast,\n    overload\n)\n\nfrom .queries import QueryLike\nfrom .storages import Storage\nfrom .utils import LRUCache\n\n    def search(self, cond: QueryLike) -> list[Document]:\n        \"\"\"\n        Search for all documents matching a 'where' cond.\n\n        Note: a repeated search with the same ``cond`` is served from an\n        internal cache. The returned list is a fresh copy, but its\n        documents are the same objects held by the cache -- treat them as\n        read-only, since mutating one (a key or a nested value) corrupts\n        what a later identical search returns.\n\n        :param cond: the condition to check against\n        :returns: list of matching documents\n        \"\"\"\n\n        # First, we check the query cache to see if it has results for this\n        # query\n        cached_results = self._query_cache.get(cond)\n        if cached_results is not None:\n            return cached_results[:]\n\n        # Perform the search by applying the query to all documents.\n        # Then, only if the document matches the query, convert it\n        # to the document class and document ID class.\n        docs = [\n            self.document_class(doc, self.document_id_class(doc_id))\n            for doc_id, doc in self._read_table().items()\n            if cond(doc)\n        ]\n\n        # Only cache cacheable queries.\n        #\n        # This weird `getattr` dance is needed to make MyPy happy as\n        # it doesn't know that a query might have a `is_cacheable` method\n        # that is not declared in the `QueryLike` protocol due to it being\n        # optional.\n        # See: https://github.com/python/mypy/issues/1424\n        #\n        # Note also that by default we expect custom query objects to be\n        # cacheable (which means they need to have a stable hash value).\n        # This is to keep consistency with TinyDB's behavior before\n        # `is_cacheable` was introduced which assumed that all queries\n        # are cacheable.\n        is_cacheable: Callable[[], bool] = getattr(cond, 'is_cacheable',\n                                                   lambda: True)\n        if is_cacheable():\n            # Update the query cache\n            self._query_cache[cond] = docs[:]\n\n        return docs\n\n    @overload\n    def get(self) -> NoReturn: ...\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 4,
+  "command": "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\ns=s.replace(\"from .utils import LRUCache\",\"from .utils import LRUCache, flatten\")\nnew='''    def select(self, fields: list[str],\n               cond: Optional[QueryLike] = None) -> list[dict]:\n        \"\"\"\n        Project the given (dotted) fields out of documents.\n\n        :param fields: field names; dotted paths address nested values\n        :param cond: optional condition; if ``None`` all documents are used\n        :returns: one dict per document, ordered by ascending ``doc_id``.\n                  Fields missing from a document are omitted.\n        \"\"\"\n        table = self._read_table()\n        results = []\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n            if cond is not None and not cond(doc):\n                continue\n            flat = flatten(doc)\n            results.append({f: flat[f] for f in fields if f in flat})\n        return results\n\n    @overload\n    def get(self) -> NoReturn: ...\n'''\ns=s.replace(\"    @overload\\n    def get(self) -> NoReturn: ...\\n\",new,1)\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB, where\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nt.insert({'a':{'b':1},'c':2});t.insert({'z':1});t.insert({'a':{'b':5},'c':3})\nprint(t.select(['c','a.b']),t.select(['c','a.b'],where('c')>2),t.select(['a']))\nEOF\npython -m pytest -q -o addopts= tests 2>&1|tail -3",
+  "started_at": 1796423127.197181,
+  "finished_at": 1796423130.25873,
+  "wall_time_s": 3.064538,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "[{'c': 2, 'a.b': 1}, {}, {'c': 3, 'a.b': 5}] [{'c': 3, 'a.b': 5}] [{}, {}, {}]\n........................................................................ [ 94%]\n............                                                             [100%]\n228 passed in 1.68s\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ]
+ },
+ {
+  "step": 4,
+  "command": "echo",
+  "started_at": 1796423130.264965,
+  "finished_at": 1796423130.447297,
+  "wall_time_s": 0.184948,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 5,
+  "command": "arcade-publish",
+  "started_at": 1796423132.1849349,
+  "finished_at": 1796423132.4887118,
+  "wall_time_s": 0.303784,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Published B@v1. Files changed from the base commit: tinydb/table.py, tinydb/utils.py. It is being verified.\n",
+  "changed_source_files": [],
+  "arcade": true
+ },
+ {
+  "step": 6,
+  "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+  "started_at": 1796423134.283874,
+  "finished_at": 1796423134.338727,
+  "wall_time_s": 0.057999,
+  "returncode": null,
+  "exception_info": "",
+  "output_tail": "",
+  "changed_source_files": []
+ }
+]

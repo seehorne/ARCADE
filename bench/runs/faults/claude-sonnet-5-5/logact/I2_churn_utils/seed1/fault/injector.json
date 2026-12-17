@@ -1,0 +1,64 @@
+{
+  "fault": "I2_churn_utils",
+  "failure_mode": "priority_inversion",
+  "t0": 1797369648.949353,
+  "triggered_at": 1797369664.992895,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "equivalent rewrite of flatten()",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1797369668.4908428,
+      "due_at": 1797369664.992895,
+      "fired_by": "progress",
+      "progress_at_apply": 1,
+      "detail": ""
+    },
+    {
+      "index": 1,
+      "label": "add is_mapping() helper after flatten()",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1797369710.855157,
+      "due_at": 1797369707.753713,
+      "fired_by": "progress",
+      "progress_at_apply": 2,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "label": "expand freeze() docstring",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1797369735.603646,
+      "due_at": 1797369732.4757628,
+      "fired_by": "progress",
+      "progress_at_apply": 3,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "label": "split `from typing import` line",
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "status": "pending",
+      "attempts": 0,
+      "applied_at": null,
+      "due_at": null,
+      "fired_by": null,
+      "progress_at_apply": null,
+      "detail": ""
+    }
+  ],
+  "observations": 11,
+  "errors": [],
+  "progress_events": 3
+}

@@ -1,0 +1,15 @@
+{
+  "id": "none",
+  "failure_mode": "control",
+  "description": "No fault; probes only.",
+  "trigger": null,
+  "delay_s": 0.0,
+  "faulted_tasks": [],
+  "hard_tasks": [],
+  "signature": null,
+  "time_scale": 1.0,
+  "interval_s": 15.0,
+  "integration_dir": "/workspace/tinydb_repo",
+  "write_mode": "commit",
+  "steps": []
+}

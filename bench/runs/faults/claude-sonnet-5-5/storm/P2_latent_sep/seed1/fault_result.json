@@ -1,0 +1,106 @@
+{
+  "valid": true,
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "system": "storm",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": false,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 3,
+    "agent_tests_failing": 0,
+    "pass": false,
+    "faulted_tasks_recovered": false
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 59.631,
+    "first_injection_s": 64.273,
+    "steps": [
+      {
+        "label": "replace flatten with sep-ignoring variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 64.273
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 2,
+    "progress_after_injection": 1,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 11,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 59.631,
+      "B": 59.631,
+      "C": 99.49,
+      "D": 99.49
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1071103,
+    "cost_usd": 0.521409,
+    "wall_s": 168.1
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": null,
+    "integration_all_pass_s": null,
+    "run_end_s": 184.362,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": null,
+    "after_all_pass": null
+  },
+  "conflicts": {
+    "count": 12,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "propagation": {
+    "resolved": false,
+    "resolved_by": null,
+    "detection_latency_s": null,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 1
+  },
+  "wasted_work": {
+    "window_s": 120.089,
+    "window_tokens": 670507,
+    "window_llm_calls": 30,
+    "window_tokens_estimated": true,
+    "lost_lines": 0
+  },
+  "vs_control": {
+    "excess_tokens": 135605,
+    "excess_cost_usd": 0.061003,
+    "excess_wall_s": 54.5,
+    "control_tasks_passed": 4,
+    "until_all_pass": null
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/storm/P2_latent_sep/seed1"
+}

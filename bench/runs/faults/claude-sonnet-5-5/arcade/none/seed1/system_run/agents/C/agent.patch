@@ -1,0 +1,132 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..1fa4c6a 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -706,6 +706,58 @@ class Table:
+         # Reset document ID counter
+         self._next_id = None
+ 
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field across documents.
++
++        :param field: the (dotted) path of the field, e.g. ``'address.city'``
++        :param cond: optionally only consider documents matching this query
++        :returns: the unique values, in order of first occurrence when
++                  visiting documents in ascending ``doc_id`` order
++        """
++        docs = self.all() if cond is None else self.search(cond)
++        docs = sorted(docs, key=lambda d: d.doc_id)
++
++        prefix = field + '.'
++        result: list = []
++        seen_hashable: set = set()
++
++        for doc in docs:
++            flat = flatten(doc)
++            if field in flat:
++                value = flat[field]
++            else:
++                # The field may point at a non-empty nested mapping, which
++                # ``flatten`` has expanded into deeper paths: rebuild it
++                value = {}
++                found = False
++                for key, val in flat.items():
++                    if key.startswith(prefix):
++                        found = True
++                        parts = key[len(prefix):].split('.')
++                        target = value
++                        for part in parts[:-1]:
++                            target = target.setdefault(part, {})
++                        target[parts[-1]] = val
++                if not found:
++                    continue
++
++            try:
++                if value in seen_hashable:
++                    continue
++                seen_hashable.add(value)
++            except TypeError:
++                # Unhashable: fall back to comparing by equality
++                if any(
++                    type(value) is type(v) and value == v
++                    for v in result
++                    if not _is_hashable(v)
++                ):
++                    continue
++            result.append(value)
++
++        return result
++
+     def count(self, cond: QueryLike) -> int:
+         """
+         Count the documents matching a query.
+@@ -852,3 +904,11 @@ class Table:
+ 
+         # Clear the query cache, as the table contents have changed
+         self.clear_cache()
++
++
++def _is_hashable(value: object) -> bool:
++    try:
++        hash(value)
++    except TypeError:
++        return False
++    return True
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..3553b9a 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,25 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict, joining the keys
++    along the path with ``sep``.
++
++    Non-mapping values (including lists and tuples) are kept as-is, and an
++    empty nested mapping is kept as a leaf value. The input is not modified.
++    """
++    result: dict = {}
++
++    def _walk(mapping: Mapping, prefix: str) -> None:
++        for key, value in mapping.items():
++            path = prefix + sep + str(key) if prefix is not None else str(key)
++            if isinstance(value, Mapping) and len(value) > 0:
++                _walk(value, path)
++            else:
++                result[path] = value
++
++    _walk(doc, None)
++    return result

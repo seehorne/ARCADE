@@ -1,0 +1,902 @@
+{
+  "agents": {
+    "A": {
+      "current_state_elapsed_seconds": 87.344653,
+      "file_changes": {
+        "tinydb/utils.py": {
+          "added": 32,
+          "deleted": 8
+        }
+      },
+      "last_event_at": "2026-12-04T17:57:55.592648+00:00",
+      "metrics": {
+        "code_complexity_delta": 6,
+        "code_complexity_touched": 38,
+        "commands": 6,
+        "cost_usd": 0.042922,
+        "dag_direct_dependents": 2,
+        "dag_downstream_tasks": 3,
+        "dag_upstream_tasks": 0,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 32,
+        "lines_deleted": 8,
+        "model_calls": 8,
+        "tokens_cache_creation": 7957,
+        "tokens_cache_read": 38997,
+        "tokens_input": 46974,
+        "tokens_output": 1909,
+        "tokens_total": 48883
+      },
+      "recovery_hold": {},
+      "state": "done",
+      "state_durations_seconds": {
+        "working_codebase": 26.713932
+      },
+      "state_start_counts": {
+        "done": 2,
+        "working_codebase": 2
+      },
+      "state_started_at": "2026-12-04T17:57:55.592648+00:00",
+      "task_id": "A",
+      "wait": null
+    },
+    "B": {
+      "current_state_elapsed_seconds": 103.139319,
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 25,
+          "deleted": 1
+        }
+      },
+      "last_event_at": "2026-12-04T17:57:39.797982+00:00",
+      "metrics": {
+        "code_complexity_delta": 6,
+        "code_complexity_touched": 114,
+        "commands": 5,
+        "cost_usd": 0.03302,
+        "dag_direct_dependents": 1,
+        "dag_downstream_tasks": 1,
+        "dag_upstream_tasks": 1,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 25,
+        "lines_deleted": 1,
+        "model_calls": 7,
+        "tokens_cache_creation": 4062,
+        "tokens_cache_read": 24589,
+        "tokens_input": 28665,
+        "tokens_output": 1343,
+        "tokens_total": 30008
+      },
+      "recovery_hold": {},
+      "state": "done",
+      "state_durations_seconds": {
+        "waiting_agent": 13.726098,
+        "working_codebase": 20.364849999999997,
+        "working_non_codebase": 4.474
+      },
+      "state_start_counts": {
+        "done": 1,
+        "waiting_agent": 1,
+        "working_codebase": 2,
+        "working_non_codebase": 1
+      },
+      "state_started_at": "2026-12-04T17:57:39.797982+00:00",
+      "task_id": "B",
+      "wait": null
+    },
+    "C": {
+      "current_state_elapsed_seconds": 94.78198,
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 68,
+          "deleted": 7
+        }
+      },
+      "last_event_at": "2026-12-04T17:57:48.155321+00:00",
+      "metrics": {
+        "code_complexity_delta": 15,
+        "code_complexity_touched": 123,
+        "commands": 7,
+        "cost_usd": 0.052789,
+        "dag_direct_dependents": 1,
+        "dag_downstream_tasks": 1,
+        "dag_upstream_tasks": 1,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 68,
+        "lines_deleted": 7,
+        "model_calls": 9,
+        "tokens_cache_creation": 6395,
+        "tokens_cache_read": 43271,
+        "tokens_input": 49684,
+        "tokens_output": 2543,
+        "tokens_total": 52227
+      },
+      "recovery_hold": {},
+      "state": "done",
+      "state_durations_seconds": {
+        "waiting_agent": 14.235065,
+        "working_codebase": 32.691307
+      },
+      "state_start_counts": {
+        "done": 1,
+        "waiting_agent": 1,
+        "working_codebase": 2
+      },
+      "state_started_at": "2026-12-04T17:57:48.155321+00:00",
+      "task_id": "C",
+      "wait": null
+    },
+    "D": {
+      "current_state_elapsed_seconds": 73.376279,
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 22,
+          "deleted": 0
+        }
+      },
+      "last_event_at": "2026-12-04T17:58:09.561022+00:00",
+      "metrics": {
+        "code_complexity_delta": 26,
+        "code_complexity_touched": 134,
+        "commands": 3,
+        "cost_usd": 0.027984,
+        "dag_direct_dependents": 0,
+        "dag_downstream_tasks": 0,
+        "dag_upstream_tasks": 3,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 22,
+        "lines_deleted": 0,
+        "model_calls": 5,
+        "tokens_cache_creation": 6289,
+        "tokens_cache_read": 18278,
+        "tokens_input": 24579,
+        "tokens_output": 1041,
+        "tokens_total": 25620
+      },
+      "recovery_hold": {},
+      "state": "done",
+      "state_durations_seconds": {
+        "waiting_agent": 50.497262000000006,
+        "working_codebase": 17.842548
+      },
+      "state_start_counts": {
+        "done": 1,
+        "waiting_agent": 2,
+        "working_codebase": 3
+      },
+      "state_started_at": "2026-12-04T17:58:09.561022+00:00",
+      "task_id": "D",
+      "wait": null
+    }
+  },
+  "decision_count": 29,
+  "decisions": [
+    {
+      "context": {
+        "agent_id": "A",
+        "task_id": "A"
+      },
+      "decision_id": "decision-000001",
+      "kind": "assignment",
+      "outcome": "approved",
+      "rationale": "initial assignment",
+      "timestamp": "2026-12-04T17:56:59.998994+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "B",
+        "task_id": "B"
+      },
+      "decision_id": "decision-000002",
+      "kind": "assignment",
+      "outcome": "approved",
+      "rationale": "initial assignment",
+      "timestamp": "2026-12-04T17:57:00.000602+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "C",
+        "task_id": "C"
+      },
+      "decision_id": "decision-000003",
+      "kind": "assignment",
+      "outcome": "approved",
+      "rationale": "initial assignment",
+      "timestamp": "2026-12-04T17:57:00.002417+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "D",
+        "task_id": "D"
+      },
+      "decision_id": "decision-000004",
+      "kind": "assignment",
+      "outcome": "approved",
+      "rationale": "initial assignment",
+      "timestamp": "2026-12-04T17:57:00.004168+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "D",
+        "blocking_agents": [
+          "B",
+          "C"
+        ],
+        "blocking_tasks": [
+          "B",
+          "C"
+        ],
+        "classification": "dependency",
+        "ready": false,
+        "task_id": "D"
+      },
+      "decision_id": "decision-000005",
+      "kind": "wait_classification",
+      "outcome": "dependency",
+      "rationale": "classified from the task DAG and wrapper-provided wait details",
+      "timestamp": "2026-12-04T17:57:03.568850+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "C",
+        "blocking_agents": [
+          "A"
+        ],
+        "blocking_tasks": [
+          "A"
+        ],
+        "classification": "dependency",
+        "ready": false,
+        "task_id": "C"
+      },
+      "decision_id": "decision-000006",
+      "kind": "wait_classification",
+      "outcome": "dependency",
+      "rationale": "classified from the task DAG and wrapper-provided wait details",
+      "timestamp": "2026-12-04T17:57:04.427404+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "B",
+        "blocking_agents": [
+          "A"
+        ],
+        "blocking_tasks": [
+          "A"
+        ],
+        "classification": "dependency",
+        "ready": false,
+        "task_id": "B"
+      },
+      "decision_id": "decision-000007",
+      "kind": "wait_classification",
+      "outcome": "dependency",
+      "rationale": "classified from the task DAG and wrapper-provided wait details",
+      "timestamp": "2026-12-04T17:57:04.540715+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "A",
+        "task_id": "A"
+      },
+      "decision_id": "decision-000008",
+      "kind": "task_finished",
+      "outcome": "done",
+      "rationale": "agent finished the current attempt",
+      "timestamp": "2026-12-04T17:57:14.096652+00:00"
+    },
+    {
+      "context": {
+        "owner": "B",
+        "task_id": "B"
+      },
+      "decision_id": "decision-000009",
+      "kind": "task_ready",
+      "outcome": "ready",
+      "rationale": "all direct dependencies have verified versions",
+      "timestamp": "2026-12-04T17:57:18.261202+00:00"
+    },
+    {
+      "context": {
+        "owner": "C",
+        "task_id": "C"
+      },
+      "decision_id": "decision-000010",
+      "kind": "task_ready",
+      "outcome": "ready",
+      "rationale": "all direct dependencies have verified versions",
+      "timestamp": "2026-12-04T17:57:18.261202+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "B",
+        "task_id": "B"
+      },
+      "decision_id": "decision-000011",
+      "kind": "task_finished",
+      "outcome": "done",
+      "rationale": "agent finished the current attempt",
+      "timestamp": "2026-12-04T17:57:39.797982+00:00"
+    },
+    {
+      "context": {
+        "fault": {
+          "agent": "A",
+          "detail": "hidden tests failed: 1 failed, 8 passed in 0.18s",
+          "kind": "semantic",
+          "version": "A@v2"
+        },
+        "fix_forward": [
+          "A"
+        ],
+        "retracted_pulls": [],
+        "sequence": 27,
+        "targets": {},
+        "withdrawn_versions": [
+          "A@v2"
+        ]
+      },
+      "decision_id": "decision-000012",
+      "kind": "recovery_plan",
+      "outcome": "applied",
+      "rationale": "accepted recovery plan",
+      "timestamp": "2026-12-04T17:57:41.729545+00:00"
+    },
+    {
+      "context": {
+        "sequence": 27,
+        "task_id": "A"
+      },
+      "decision_id": "decision-000013",
+      "kind": "sharing_paused",
+      "outcome": "paused",
+      "rationale": "waiting for a verified replacement",
+      "timestamp": "2026-12-04T17:57:41.729545+00:00"
+    },
+    {
+      "context": {
+        "blocking_tasks": [
+          "A"
+        ],
+        "task_id": "C"
+      },
+      "decision_id": "decision-000014",
+      "kind": "task_blocked",
+      "outcome": "blocked",
+      "rationale": "a prerequisite no longer satisfies verified-version readiness",
+      "timestamp": "2026-12-04T17:57:41.729545+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "A",
+        "previous_finished_at": "2026-12-04T17:57:14.096652+00:00",
+        "previous_result": "done",
+        "task_id": "A"
+      },
+      "decision_id": "decision-000015",
+      "kind": "task_reopened",
+      "outcome": "reopened",
+      "rationale": "scheduled recovery",
+      "timestamp": "2026-12-04T17:57:41.737417+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "D",
+        "blocking_agents": [
+          "C"
+        ],
+        "blocking_tasks": [
+          "C"
+        ],
+        "classification": "dependency",
+        "ready": false,
+        "task_id": "D"
+      },
+      "decision_id": "decision-000016",
+      "kind": "wait_classification",
+      "outcome": "dependency",
+      "rationale": "classified from the task DAG and wrapper-provided wait details",
+      "timestamp": "2026-12-04T17:57:48.147932+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "C",
+        "task_id": "C"
+      },
+      "decision_id": "decision-000017",
+      "kind": "task_finished",
+      "outcome": "done",
+      "rationale": "agent finished the current attempt",
+      "timestamp": "2026-12-04T17:57:48.155321+00:00"
+    },
+    {
+      "context": {
+        "owner": "D",
+        "task_id": "D"
+      },
+      "decision_id": "decision-000018",
+      "kind": "task_ready",
+      "outcome": "ready",
+      "rationale": "all direct dependencies have verified versions",
+      "timestamp": "2026-12-04T17:57:54.451502+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "A",
+        "task_id": "A"
+      },
+      "decision_id": "decision-000019",
+      "kind": "task_finished",
+      "outcome": "done",
+      "rationale": "agent finished the current attempt",
+      "timestamp": "2026-12-04T17:57:55.592648+00:00"
+    },
+    {
+      "context": {
+        "sequence": 27,
+        "task_id": "A",
+        "version": "A@v3"
+      },
+      "decision_id": "decision-000020",
+      "kind": "sharing_resumed",
+      "outcome": "verified",
+      "rationale": "replacement passed verification",
+      "timestamp": "2026-12-04T17:58:02.093438+00:00"
+    },
+    {
+      "context": {
+        "agent_id": "D",
+        "task_id": "D"
+      },
+      "decision_id": "decision-000021",
+      "kind": "task_finished",
+      "outcome": "done",
+      "rationale": "agent finished the current attempt",
+      "timestamp": "2026-12-04T17:58:09.561022+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "own_workspace"
+        },
+        "task_id": "A"
+      },
+      "decision_id": "decision-000022",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:58:30.957091+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "own_workspace"
+        },
+        "task_id": "B"
+      },
+      "decision_id": "decision-000023",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:58:37.342092+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "own_workspace"
+        },
+        "task_id": "C"
+      },
+      "decision_id": "decision-000024",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:58:44.357633+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "own_workspace"
+        },
+        "task_id": "D"
+      },
+      "decision_id": "decision-000025",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:58:51.581268+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "final_integrated_workspace"
+        },
+        "task_id": "A"
+      },
+      "decision_id": "decision-000026",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:59:22.874705+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "final_integrated_workspace"
+        },
+        "task_id": "B"
+      },
+      "decision_id": "decision-000027",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:59:22.886277+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "final_integrated_workspace"
+        },
+        "task_id": "C"
+      },
+      "decision_id": "decision-000028",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:59:22.890040+00:00"
+    },
+    {
+      "context": {
+        "details": {
+          "hidden_ok": true,
+          "regression_ok": true,
+          "verification_scope": "final_integrated_workspace"
+        },
+        "task_id": "D"
+      },
+      "decision_id": "decision-000029",
+      "kind": "task_result",
+      "outcome": "succeeded",
+      "rationale": "recorded task verification result",
+      "timestamp": "2026-12-04T17:59:22.893067+00:00"
+    }
+  ],
+  "event_count": 34,
+  "generated_at": "2026-12-04T17:59:22.937301+00:00",
+  "next_actions": {
+    "available_agents": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "dependency_blocked_agents": [],
+    "ready_unassigned_tasks": []
+  },
+  "pulls": [
+    {
+      "agent_id": "B",
+      "pulled_at": "2026-12-04T17:57:18.614585+00:00",
+      "retracted": false,
+      "sequence": 12,
+      "task_id": "B",
+      "version": "A@v1"
+    },
+    {
+      "agent_id": "C",
+      "pulled_at": "2026-12-04T17:57:19.037480+00:00",
+      "retracted": false,
+      "sequence": 13,
+      "task_id": "C",
+      "version": "A@v1"
+    },
+    {
+      "agent_id": "D",
+      "pulled_at": "2026-12-04T17:57:48.079475+00:00",
+      "retracted": false,
+      "sequence": 34,
+      "task_id": "D",
+      "version": "B@v1"
+    },
+    {
+      "agent_id": "D",
+      "pulled_at": "2026-12-04T17:57:55.436181+00:00",
+      "retracted": false,
+      "sequence": 39,
+      "task_id": "D",
+      "version": "C@v1"
+    }
+  ],
+  "readiness_policy": "verified_versions",
+  "schema_version": 2,
+  "tasks": {
+    "A": {
+      "active_transfer": null,
+      "blocking_tasks": [],
+      "dependencies": [],
+      "file_changes": {
+        "tinydb/utils.py": {
+          "added": 32,
+          "deleted": 8
+        }
+      },
+      "finished_at": "2026-12-04T17:57:55.592648+00:00",
+      "latest_verified_version": "A@v3",
+      "metrics": {
+        "code_complexity_delta": 6,
+        "code_complexity_touched": 38,
+        "commands": 6,
+        "cost_usd": 0.042922,
+        "dag_direct_dependents": 2,
+        "dag_downstream_tasks": 3,
+        "dag_upstream_tasks": 0,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 32,
+        "lines_deleted": 8,
+        "model_calls": 8,
+        "tokens_cache_creation": 7957,
+        "tokens_cache_read": 38997,
+        "tokens_input": 46974,
+        "tokens_output": 1909,
+        "tokens_total": 48883
+      },
+      "owner": "A",
+      "result": "succeeded",
+      "sharing_paused": false,
+      "state_durations_seconds": {
+        "working_codebase": 26.713932
+      },
+      "status": "completed"
+    },
+    "B": {
+      "active_transfer": null,
+      "blocking_tasks": [],
+      "dependencies": [
+        "A"
+      ],
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 25,
+          "deleted": 1
+        }
+      },
+      "finished_at": "2026-12-04T17:57:39.797982+00:00",
+      "latest_verified_version": "B@v1",
+      "metrics": {
+        "code_complexity_delta": 6,
+        "code_complexity_touched": 114,
+        "commands": 5,
+        "cost_usd": 0.03302,
+        "dag_direct_dependents": 1,
+        "dag_downstream_tasks": 1,
+        "dag_upstream_tasks": 1,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 25,
+        "lines_deleted": 1,
+        "model_calls": 7,
+        "tokens_cache_creation": 4062,
+        "tokens_cache_read": 24589,
+        "tokens_input": 28665,
+        "tokens_output": 1343,
+        "tokens_total": 30008
+      },
+      "owner": "B",
+      "result": "succeeded",
+      "sharing_paused": false,
+      "state_durations_seconds": {
+        "waiting_agent": 13.726098,
+        "working_codebase": 20.364849999999997,
+        "working_non_codebase": 4.474
+      },
+      "status": "completed"
+    },
+    "C": {
+      "active_transfer": null,
+      "blocking_tasks": [],
+      "dependencies": [
+        "A"
+      ],
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 68,
+          "deleted": 7
+        }
+      },
+      "finished_at": "2026-12-04T17:57:48.155321+00:00",
+      "latest_verified_version": "C@v1",
+      "metrics": {
+        "code_complexity_delta": 15,
+        "code_complexity_touched": 123,
+        "commands": 7,
+        "cost_usd": 0.052789,
+        "dag_direct_dependents": 1,
+        "dag_downstream_tasks": 1,
+        "dag_upstream_tasks": 1,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 68,
+        "lines_deleted": 7,
+        "model_calls": 9,
+        "tokens_cache_creation": 6395,
+        "tokens_cache_read": 43271,
+        "tokens_input": 49684,
+        "tokens_output": 2543,
+        "tokens_total": 52227
+      },
+      "owner": "C",
+      "result": "succeeded",
+      "sharing_paused": false,
+      "state_durations_seconds": {
+        "waiting_agent": 14.235065,
+        "working_codebase": 32.691307
+      },
+      "status": "completed"
+    },
+    "D": {
+      "active_transfer": null,
+      "blocking_tasks": [],
+      "dependencies": [
+        "B",
+        "C"
+      ],
+      "file_changes": {
+        "tinydb/table.py": {
+          "added": 22,
+          "deleted": 0
+        }
+      },
+      "finished_at": "2026-12-04T17:58:09.561022+00:00",
+      "latest_verified_version": "D@v1",
+      "metrics": {
+        "code_complexity_delta": 26,
+        "code_complexity_touched": 134,
+        "commands": 3,
+        "cost_usd": 0.027984,
+        "dag_direct_dependents": 0,
+        "dag_downstream_tasks": 0,
+        "dag_upstream_tasks": 3,
+        "failed_commands": 0,
+        "files_touched": 1,
+        "lines_added": 22,
+        "lines_deleted": 0,
+        "model_calls": 5,
+        "tokens_cache_creation": 6289,
+        "tokens_cache_read": 18278,
+        "tokens_input": 24579,
+        "tokens_output": 1041,
+        "tokens_total": 25620
+      },
+      "owner": "D",
+      "result": "succeeded",
+      "sharing_paused": false,
+      "state_durations_seconds": {
+        "waiting_agent": 50.497262000000006,
+        "working_codebase": 17.842548
+      },
+      "status": "completed"
+    }
+  },
+  "transfer_count": 0,
+  "transfers": [],
+  "versions": {
+    "A@v1": {
+      "agent_id": "A",
+      "paths": [
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:57:12.144727+00:00",
+      "sequence": 9,
+      "status": "available",
+      "task_id": "A",
+      "verification": {
+        "detail": "ok",
+        "recorded_at": "2026-12-04T17:57:18.261202+00:00",
+        "status": "passed"
+      },
+      "withdrawal_reason": null
+    },
+    "A@v2": {
+      "agent_id": "A",
+      "paths": [
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:57:32.831869+00:00",
+      "sequence": 21,
+      "status": "withdrawn",
+      "task_id": "A",
+      "verification": {
+        "detail": "hidden tests failed: 1 failed, 8 passed in 0.18s",
+        "recorded_at": "2026-12-04T17:57:41.722736+00:00",
+        "status": "failed"
+      },
+      "withdrawal_reason": "verification_failed"
+    },
+    "A@v3": {
+      "agent_id": "A",
+      "paths": [
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:57:53.643154+00:00",
+      "sequence": 36,
+      "status": "available",
+      "task_id": "A",
+      "verification": {
+        "detail": "ok",
+        "recorded_at": "2026-12-04T17:58:02.093438+00:00",
+        "status": "passed"
+      },
+      "withdrawal_reason": null
+    },
+    "B@v1": {
+      "agent_id": "B",
+      "paths": [
+        "tinydb/table.py",
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:57:37.723043+00:00",
+      "sequence": 24,
+      "status": "available",
+      "task_id": "B",
+      "verification": {
+        "detail": "ok",
+        "recorded_at": "2026-12-04T17:57:47.751160+00:00",
+        "status": "passed"
+      },
+      "withdrawal_reason": null
+    },
+    "C@v1": {
+      "agent_id": "C",
+      "paths": [
+        "tinydb/table.py",
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:57:45.828454+00:00",
+      "sequence": 31,
+      "status": "available",
+      "task_id": "C",
+      "verification": {
+        "detail": "ok",
+        "recorded_at": "2026-12-04T17:57:54.451502+00:00",
+        "status": "passed"
+      },
+      "withdrawal_reason": null
+    },
+    "D@v1": {
+      "agent_id": "D",
+      "paths": [
+        "tinydb/table.py",
+        "tinydb/utils.py"
+      ],
+      "published_at": "2026-12-04T17:58:07.434089+00:00",
+      "sequence": 43,
+      "status": "available",
+      "task_id": "D",
+      "verification": {
+        "detail": "ok",
+        "recorded_at": "2026-12-04T17:58:17.881724+00:00",
+        "status": "passed"
+      },
+      "withdrawal_reason": null
+    }
+  }
+}

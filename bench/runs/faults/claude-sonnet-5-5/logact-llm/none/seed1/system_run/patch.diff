@@ -1,0 +1,143 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..8be0f6e 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -246,6 +246,77 @@ class Table:
+ 
+         return list(iter(self))
+ 
++    def select(
++        self, fields: list[str], cond: Optional[QueryLike] = None
++    ) -> list[dict]:
++        """
++        Project the given (dotted-path) fields of matching documents.
++
++        :param fields: field names, e.g. ``'address.city'``
++        :param cond: optional condition; all documents if ``None``
++        :returns: one dict per document, ordered by ascending doc_id.
++                  Fields missing from a document are omitted.
++        """
++        results = []
++        table = self._read_table()
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++            flat = flatten(doc)
++            results.append({f: flat[f] for f in fields if f in flat})
++        return results
++
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a (dotted-path) field.
++
++        :param field: field name, e.g. ``'address.city'``
++        :param cond: optional condition; all documents if ``None``
++        :returns: unique values in order of first occurrence, visiting
++                  documents by ascending doc_id. Documents missing the
++                  field are skipped. Equality follows Python ``==``.
++        """
++        seen = set()
++        values = []
++        table = self._read_table()
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++            value = flat[field]
++            key = freeze(value)
++            if key not in seen:
++                seen.add(key)
++                values.append(value)
++        return values
++
++    def summary(self) -> dict:
++        """
++        Summarize the table's documents and fields.
++
++        :returns: ``{'count': n, 'fields': {name: {'present': p,
++                  'distinct': d}}}`` with dotted field names sorted
++                  alphabetically.
++        """
++        table = self._read_table()
++        names = set()
++        for doc in table.values():
++            names.update(flatten(doc))
++        fields = sorted(names)
++
++        rows = self.select(fields) if fields else []
++        result = {}
++        for name in fields:
++            result[name] = {
++                'present': sum(1 for row in rows if name in row),
++                'distinct': len(self.distinct(name)),
++            }
++        return {'count': len(table), 'fields': result}
++
+     def search(self, cond: QueryLike) -> list[Document]:
+         """
+         Search for all documents matching a 'where' cond.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..f05e5c1 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,29 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep`` (non-string keys are
++    converted with ``str``). Non-mapping values, including lists and tuples,
++    and empty nested mappings are kept as leaf values. The input is not
++    modified.
++
++    >>> flatten({'a': {'b': 1}, 'c': 2})
++    {'a.b': 1, 'c': 2}
++    """
++    result = {}
++
++    def _walk(node: Mapping, prefix: str) -> None:
++        for key, value in node.items():
++            path = prefix + str(key)
++            if isinstance(value, abc.Mapping) and value:
++                _walk(value, path + sep)
++            else:
++                result[path] = value
++
++    _walk(doc, '')
++    return result

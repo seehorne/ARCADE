@@ -1,0 +1,89 @@
+[
+ {
+  "step": 0,
+  "command": "arcade-pull B",
+  "started_at": 1796423088.303861,
+  "finished_at": 1796423142.305252,
+  "wall_time_s": 54.11525,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled B@v1 into your workspace. Files changed: tinydb/table.py, tinydb/utils.py.\n",
+  "changed_source_files": [
+   "tinydb/table.py",
+   "tinydb/utils.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 0,
+  "command": "arcade-pull C",
+  "started_at": 1796423142.305278,
+  "finished_at": 1796423151.893331,
+  "wall_time_s": 9.588308,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled C@v1 into your workspace. Files changed: tinydb/table.py.\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 1,
+  "command": "grep -n \"<<<<<<<\\|>>>>>>>\\|=======\" tinydb/*.py; grep -n \"def select\\|def distinct\\|def flatten\\|^from\\|^import\" tinydb/table.py tinydb/utils.py; git status --short",
+  "started_at": 1796423153.9192908,
+  "finished_at": 1796423154.092076,
+  "wall_time_s": 0.176146,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "tinydb/table.py:6:import copy\ntinydb/table.py:7:from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping\ntinydb/table.py:8:from typing import (\ntinydb/table.py:16:from .queries import QueryLike\ntinydb/table.py:17:from .storages import Storage\ntinydb/table.py:18:from .utils import LRUCache, flatten\ntinydb/table.py:316:    def select(self, fields: list[str],\ntinydb/table.py:755:    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:\ntinydb/utils.py:5:from collections import OrderedDict, abc\ntinydb/utils.py:6:from collections.abc import Iterator\ntinydb/utils.py:7:from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast\ntinydb/utils.py:172:def flatten(doc: abc.Mapping, sep: str = '.') -> dict:\n M tinydb/table.py\n M tinydb/utils.py\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 2,
+  "command": "sed -n 305,350p tinydb/table.py; sed -n 745,800p tinydb/table.py",
+  "started_at": 1796423155.307599,
+  "finished_at": 1796423155.380824,
+  "wall_time_s": 0.075367,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "        # This is to keep consistency with TinyDB's behavior before\n        # `is_cacheable` was introduced which assumed that all queries\n        # are cacheable.\n        is_cacheable: Callable[[], bool] = getattr(cond, 'is_cacheable',\n                                                   lambda: True)\n        if is_cacheable():\n            # Update the query cache\n            self._query_cache[cond] = docs[:]\n\n        return docs\n\n    def select(self, fields: list[str],\n               cond: Optional[QueryLike] = None) -> list[dict]:\n        \"\"\"\n        Project the given (dotted) fields out of documents.\n\n        :param fields: field names; dotted paths address nested values\n        :param cond: optional condition; if ``None`` all documents are used\n        :returns: one dict per document, ordered by ascending ``doc_id``.\n                  Fields missing from a document are omitted.\n        \"\"\"\n        table = self._read_table()\n        results = []\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n            if cond is not None and not cond(doc):\n                continue\n            flat = flatten(doc)\n            results.append({f: flat[f] for f in fields if f in flat})\n        return results\n\n    @overload\n    def get(self) -> NoReturn: ...\n\n    @overload\n    def get(\n        self, cond: QueryLike, doc_id: None = ..., doc_ids: None = ...\n    ) -> Optional[Document]: ...\n\n    @overload\n    def get(\n        self, *, cond: QueryLike, doc_id: None = ..., doc_ids: None = ...\n    ) -> Optional[Document]: ...\n\n    @overload\n    def get(\n\n    def count(self, cond: QueryLike) -> int:\n        \"\"\"\n        Count the documents matching a query.\n\n        :param cond: the condition use\n        \"\"\"\n\n        return len(self.search(cond))\n\n    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:\n        \"\"\"\n        Get the unique values of ``field`` across documents.\n\n        :param field: dotted path into (nested) documents, e.g. ``'a.b'``\n        :param cond: optional condition; only matching documents are used\n        :returns: unique values in order of first occurrence, visiting the\n                  documents in ascending ``doc_id`` order. Documents lacking\n                  the field are skipped.\n        \"\"\"\n\n        table = self._read_table()\n        seen = set()\n        values = []\n\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n\n            if cond is not None and not cond(doc):\n                continue\n\n            flat = flatten(doc)\n            if field not in flat:\n                continue\n\n            value = flat[field]\n            key = _distinct_key(value)\n            if key in seen:\n                continue\n\n            seen.add(key)\n            # Copy so callers can't mutate the stored data\n            values.append(copy.deepcopy(value))\n\n        return values\n\n    def clear_cache(self) -> None:\n        \"\"\"\n        Clear the query cache.\n        \"\"\"\n\n        self._query_cache.clear()\n\n    def __len__(self):\n        \"\"\"\n        Count the total number of documents in this table.\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 3,
+  "command": "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\nm=\"    def clear_cache(self) -> None:\\n\"\nnew='''    def summary(self) -> dict:\n        \"\"\"\n        Summarize the table: document count and per-field statistics.\n\n        :returns: ``{'count': n, 'fields': {name: {'present': p,\n                  'distinct': d}}}`` with field names sorted alphabetically.\n        \"\"\"\n\n        table = self._read_table()\n        names = set()\n        for doc in table.values():\n            names.update(flatten(doc).keys())\n\n        fields = {}\n        for name in sorted(names):\n            present = sum(1 for row in self.select([name]) if name in row)\n            fields[name] = {\n                'present': present,\n                'distinct': len(self.distinct(name)),\n            }\n\n        return {'count': len(table), 'fields': fields}\n\n'''\nassert s.count(m)==1\nopen(p,'w').write(s.replace(m,new+m))\nEOF\npython -c \"\nfrom tinydb import TinyDB\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nprint(t.summary())\nt.insert_multiple([{'a':{'b':1},'c':[1]},{'a':{'b':1},'c':[1]},{'z':3,'a':{'b':2}}])\nprint(t.summary())\"\npython -m pytest -q -o addopts= tests 2>&1 | tail -3",
+  "started_at": 1796423160.498842,
+  "finished_at": 1796423163.510908,
+  "wall_time_s": 3.015144,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "{'count': 0, 'fields': {}}\n{'count': 3, 'fields': {'a.b': {'present': 3, 'distinct': 2}, 'c': {'present': 2, 'distinct': 1}, 'z': {'present': 1, 'distinct': 1}}}\n........................................................................ [ 94%]\n............                                                             [100%]\n228 passed in 1.83s\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ]
+ },
+ {
+  "step": 4,
+  "command": "arcade-publish",
+  "started_at": 1796423164.5870981,
+  "finished_at": 1796423164.947097,
+  "wall_time_s": 0.36001,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Published D@v1. Files changed from the base commit: tinydb/table.py, tinydb/utils.py. It is being verified.\n",
+  "changed_source_files": [],
+  "arcade": true
+ },
+ {
+  "step": 5,
+  "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+  "started_at": 1796423165.974176,
+  "finished_at": 1796423166.0216079,
+  "wall_time_s": 0.049448,
+  "returncode": null,
+  "exception_info": "",
+  "output_tail": "",
+  "changed_source_files": []
+ }
+]

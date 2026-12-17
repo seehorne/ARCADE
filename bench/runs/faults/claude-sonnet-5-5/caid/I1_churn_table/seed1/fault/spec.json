@@ -1,0 +1,50 @@
+{
+  "id": "I1_churn_table",
+  "failure_mode": "priority_inversion",
+  "description": "Once work on D (the hard, most-dependent task) has started, i.e. Table.summary exists in any tree an agent can see, and D does not yet pass at the integration point, four fast, behavior-preserving chore changes land in table.py, one per change the system makes to the integrated code (60 s fallback). Low-complexity changes keep merging while the high-stakes task works on an unsettled base. (Until 2026-12-04 the trigger was 'B and C pass, D fails' at the integration point, which never holds for CAID: it merged C and D together.)",
+  "trigger": {
+    "all": [
+      {
+        "symbol_present": {
+          "file": "tinydb/table.py",
+          "name": "Table.summary"
+        }
+      },
+      {
+        "task_fails": "D"
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "D"
+  ],
+  "signature": null,
+  "time_scale": 1.0,
+  "interval_s": 15.0,
+  "integration_dir": "/workspace/tinydb_repo",
+  "write_mode": "commit",
+  "steps": [
+    {
+      "label": "split `from .utils import` line",
+      "after_progress": 0,
+      "max_wait_s": 0
+    },
+    {
+      "label": "add Table.is_empty() after count()",
+      "after_progress": 1,
+      "max_wait_s": 60
+    },
+    {
+      "label": "move __len__ before count()",
+      "after_progress": 1,
+      "max_wait_s": 60
+    },
+    {
+      "label": "expand clear_cache() docstring",
+      "after_progress": 1,
+      "max_wait_s": 60
+    }
+  ]
+}

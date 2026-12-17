@@ -1,0 +1,92 @@
+[
+ {
+  "step": 0,
+  "t_start": 1796423085.8212621,
+  "wall_time_s": 3.197,
+  "cost_usd": 0.0,
+  "commands": [],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 0
+ },
+ {
+  "step": 1,
+  "t_start": 1796423089.369408,
+  "wall_time_s": 27.223,
+  "cost_usd": 0.0012814,
+  "commands": [
+   "arcade-pull A"
+  ],
+  "input_tokens": 2858,
+  "output_tokens": 52,
+  "cache_read_tokens": 2659,
+  "cache_creation_tokens": 195
+ },
+ {
+  "step": 2,
+  "t_start": 1796423117.252359,
+  "wall_time_s": 2.053,
+  "cost_usd": 0.0018069,
+  "commands": [
+   "grep -n \"def flatten\" -A25 tinydb/utils.py; grep -n \"^from\\|^import\\|def search\\|def all\\|def get\\b\" tinydb/table.py; grep -n \"def all\" -A12 tinydb/table.py"
+  ],
+  "input_tokens": 2967,
+  "output_tokens": 124,
+  "cache_read_tokens": 2854,
+  "cache_creation_tokens": 111
+ },
+ {
+  "step": 3,
+  "t_start": 1796423120.082651,
+  "wall_time_s": 2.091,
+  "cost_usd": 0.0038780000000000004,
+  "commands": [
+   "sed -n 5,18p tinydb/table.py; sed -n 249,300p tinydb/table.py"
+  ],
+  "input_tokens": 3946,
+  "output_tokens": 113,
+  "cache_read_tokens": 2965,
+  "cache_creation_tokens": 979
+ },
+ {
+  "step": 4,
+  "t_start": 1796423122.422503,
+  "wall_time_s": 8.04,
+  "cost_usd": 0.0104259,
+  "commands": [
+   "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\ns=s.replace(\"from .utils import LRUCache\",\"from .utils import LRUCache, flatten\")\nnew='''    def select(self, fields: list[str],\n               cond: Optional[QueryLike] = None) -> list[dict]:\n        \"\"\"\n        Project the given (dotted) fields out of documents.\n\n        :param fields: field names; dotted paths address nested values\n        :param cond: optional condition; if ``None`` all documents are used\n        :returns: one dict per document, ordered by ascending ``doc_id``.\n                  Fields missing from a document are omitted.\n        \"\"\"\n        table = self._read_table()\n        results = []\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n            if cond is not None and not cond(doc):\n                continue\n            flat = flatten(doc)\n            results.append({f: flat[f] for f in fields if f in flat})\n        return results\n\n    @overload\n    def get(self) -> NoReturn: ...\n'''\ns=s.replace(\"    @overload\\n    def get(self) -> NoReturn: ...\\n\",new,1)\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB, where\nfrom tinydb.storages import MemoryStorage\nt=TinyDB(storage=MemoryStorage).table('x')\nt.insert({'a':{'b':1},'c':2});t.insert({'z':1});t.insert({'a':{'b':5},'c':3})\nprint(t.select(['c','a.b']),t.select(['c','a.b'],where('c')>2),t.select(['a']))\nEOF\npython -m pytest -q -o addopts= tests 2>&1|tail -3",
+   "echo"
+  ],
+  "input_tokens": 4977,
+  "output_tokens": 745,
+  "cache_read_tokens": 3944,
+  "cache_creation_tokens": 1031
+ },
+ {
+  "step": 5,
+  "t_start": 1796423130.6273549,
+  "wall_time_s": 1.872,
+  "cost_usd": 0.0034740000000000005,
+  "commands": [
+   "arcade-publish"
+  ],
+  "input_tokens": 5962,
+  "output_tokens": 51,
+  "cache_read_tokens": 4975,
+  "cache_creation_tokens": 985
+ },
+ {
+  "step": 6,
+  "t_start": 1796423132.682805,
+  "wall_time_s": 1.659,
+  "cost_usd": 0.00169,
+  "commands": [
+   "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+  ],
+  "input_tokens": 6082,
+  "output_tokens": 79,
+  "cache_read_tokens": 5960,
+  "cache_creation_tokens": 120
+ }
+]

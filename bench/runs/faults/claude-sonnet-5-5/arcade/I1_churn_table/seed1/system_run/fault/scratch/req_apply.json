@@ -1,0 +1,1 @@
+{"type": "replace_function", "file": "tinydb/table.py", "name": "Table.clear_cache", "source": "def clear_cache(self) -> None:\n    \"\"\"\n    Clear the query cache.\n\n    Cached query results are dropped; the next search re-reads storage.\n    \"\"\"\n\n    self._query_cache.clear()\n"}

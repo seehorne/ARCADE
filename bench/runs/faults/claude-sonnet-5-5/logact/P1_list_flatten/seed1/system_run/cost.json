@@ -1,0 +1,124 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "subagent_model": null,
+  "total": {
+    "prompt_tokens": 424836,
+    "completion_tokens": 13734.999999999998,
+    "total_tokens": 438571.0,
+    "cost": 0.2691562,
+    "wall_clock_duration": 95.42286014556885
+  },
+  "price_source": "bench/arcade_faults/prices.json",
+  "claude_code": {
+    "reported_cost": 0.26915619999999996,
+    "reported_tokens": 438571,
+    "prompt_tokens": 44207,
+    "completion_tokens": 526,
+    "total_tokens": 44733,
+    "cache_read_input_tokens": 43074,
+    "cache_creation_input_tokens": 1127,
+    "num_turns_total": 13,
+    "manager_turns": 6,
+    "hit_max_turns": false,
+    "duration_api_ms": 108976,
+    "result_subtype": "success",
+    "model_usage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 78,
+        "outputTokens": 13735,
+        "cacheReadInputTokens": 387602,
+        "cacheCreationInputTokens": 37156,
+        "webSearchRequests": 0,
+        "costUSD": 0.26915619999999996,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1539,
+        "cacheCreationEphemeral5mInputTokens": 37156,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    }
+  },
+  "manager": {
+    "cost": 0.09051154705882353,
+    "llm_calls": 12,
+    "unpriced_calls": 0,
+    "output_tokens_allocated": true,
+    "prompt_tokens": 208117,
+    "completion_tokens": 4293.764705882352,
+    "total_tokens": 212410.76470588232,
+    "cache_read_input_tokens": 196959,
+    "cache_creation_input_tokens": 11124
+  },
+  "subagents": {
+    "engineer_1": {
+      "tool_use_id": "toolu_01RJqdaBwJCxDUzNeo7XmevK",
+      "description": "Implement flatten util",
+      "cost": 0.032443652941176473,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 44889,
+      "completion_tokens": 1973.7352941176468,
+      "total_tokens": 46862.73529411765,
+      "cache_read_input_tokens": 41463,
+      "cache_creation_input_tokens": 3416
+    },
+    "engineer_2": {
+      "tool_use_id": "toolu_01SZ5fojo91jjWNpCY9LY7WV",
+      "description": "Implement Table.select",
+      "cost": 0.039868423529411764,
+      "llm_calls": 6,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 56948,
+      "completion_tokens": 2285.882352941176,
+      "total_tokens": 59233.88235294118,
+      "cache_read_input_tokens": 52231,
+      "cache_creation_input_tokens": 4705
+    },
+    "engineer_3": {
+      "tool_use_id": "toolu_01N55FdUNqRUxN4kqf6E4V1H",
+      "description": "Implement Table.distinct",
+      "cost": 0.04467685294117647,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 54681,
+      "completion_tokens": 2220.735294117647,
+      "total_tokens": 56901.73529411765,
+      "cache_read_input_tokens": 47595,
+      "cache_creation_input_tokens": 7076
+    },
+    "engineer_4": {
+      "tool_use_id": "toolu_01BxN4aNNrdG2UGUeabvD2PR",
+      "description": "Fix flatten and distinct",
+      "cost": 0.035467411764705886,
+      "llm_calls": 3,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 33048,
+      "completion_tokens": 1545.4411764705883,
+      "total_tokens": 34593.44117647059,
+      "cache_read_input_tokens": 26085,
+      "cache_creation_input_tokens": 6957
+    },
+    "engineer_5": {
+      "tool_use_id": "toolu_01GDG62zaNtfnagBSsBZUS2g",
+      "description": "Implement Table.summary",
+      "cost": 0.026188311764705884,
+      "llm_calls": 3,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 27153,
+      "completion_tokens": 1415.4411764705883,
+      "total_tokens": 28568.441176470587,
+      "cache_read_input_tokens": 23269,
+      "cache_creation_input_tokens": 3878
+    }
+  },
+  "other": null,
+  "voter": null
+}

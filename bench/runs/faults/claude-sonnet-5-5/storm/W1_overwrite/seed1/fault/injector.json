@@ -1,0 +1,38 @@
+{
+  "fault": "W1_overwrite",
+  "failure_mode": "wasted_compute",
+  "t0": 1796414428.198812,
+  "triggered_at": 1796414468.100922,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "replace flatten with list-expanding variant",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796414473.0040839,
+      "due_at": 1796414468.100922,
+      "fired_by": "progress",
+      "progress_at_apply": 1,
+      "detail": ""
+    },
+    {
+      "index": 1,
+      "label": "restore correct flatten (upstream fix overwrites)",
+      "after_progress": 2,
+      "max_wait_s": 240,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796414667.172995,
+      "due_at": 1796414662.9495628,
+      "fired_by": "progress",
+      "progress_at_apply": 3,
+      "detail": ""
+    }
+  ],
+  "observations": 15,
+  "errors": [],
+  "progress_events": 4
+}

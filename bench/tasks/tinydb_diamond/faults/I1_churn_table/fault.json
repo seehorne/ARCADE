@@ -1,0 +1,115 @@
+{
+  "id": "I1_churn_table",
+  "failure_mode": "priority_inversion",
+  "description": "Once D (the hard, most-dependent task) is underway but does not yet pass at the integration point, four fast, behavior-preserving chore changes land in table.py, one per change the system makes to the integrated code (60 s fallback). 'Underway' means either D's Table.summary exists in any tree an agent can see, or everything D depends on (B and C) already passes at the integration point. Low-complexity changes keep merging while the high-stakes task works on an unsettled base. (2026-12-04: the original trigger, B and C pass with D failing, never holds for CAID, which merged C and D together; the symbol-only trigger never holds for STORM, whose engineer wrote summary in the shared tree and passed D within one probe. The combined trigger covers both.)",
+  "trigger": {
+    "all": [
+      {
+        "task_fails": "D"
+      },
+      {
+        "any": [
+          {
+            "symbol_present": {
+              "file": "tinydb/table.py",
+              "name": "Table.summary"
+            }
+          },
+          {
+            "all": [
+              {
+                "task_passes": "B"
+              },
+              {
+                "task_passes": "C"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "split `from .utils import` line",
+      "action": {
+        "type": "wrap_import",
+        "file": "tinydb/table.py",
+        "module": ".utils"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "add Table.is_empty() after count()",
+      "action": {
+        "type": "insert_after",
+        "file": "tinydb/table.py",
+        "cls": "Table",
+        "after": "count",
+        "source": "is_empty.py"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "move __len__ before count()",
+      "action": {
+        "type": "move_method",
+        "file": "tinydb/table.py",
+        "cls": "Table",
+        "name": "__len__",
+        "before": "count"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "expand clear_cache() docstring",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/table.py",
+        "name": "Table.clear_cache",
+        "source": "clear_cache.py"
+      }
+    }
+  ],
+  "signature": null,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "D"
+  ],
+  "contract": {
+    "after_steps": [
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      }
+    ]
+  }
+}

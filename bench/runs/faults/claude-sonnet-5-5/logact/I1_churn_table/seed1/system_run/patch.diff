@@ -1,0 +1,146 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..a0ef1f6 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,8 +14,11 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
+-
++from .utils import (
++    LRUCache,
++    flatten,
++    freeze,
++)
+ __all__ = ('Document', 'Table')
+ 
+ 
+@@ -706,6 +709,24 @@ class Table:
+         # Reset document ID counter
+         self._next_id = None
+ 
++    def select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]:
++        """
++        Project documents onto the given (dotted) field names.
++
++        :param fields: the field names to select, e.g. ``'address.city'``
++        :param cond: an optional query; if ``None`` all documents are used
++        :returns: one dict per document, ordered by ascending doc_id.
++                  Fields missing from a document are omitted.
++        """
++        docs = self.all() if cond is None else self.search(cond)
++
++        result = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            result.append({f: flat[f] for f in fields if f in flat})
++
++        return result
++
+     def count(self, cond: QueryLike) -> int:
+         """
+         Count the documents matching a query.
+@@ -715,6 +736,63 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    def is_empty(self) -> bool:
++        """
++        Return whether the table contains no documents.
++        """
++
++        return len(self) == 0
++
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a (dotted) field, in order of first
++        occurrence by ascending document ID.
++
++        :param field: the field path, e.g. ``'a.b'``
++        :param cond: optional condition to restrict the documents
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++        seen = set()
++        values = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++            value = flat[field]
++            key = freeze(value)
++            if key in seen:
++                continue
++            seen.add(key)
++            values.append(value)
++
++        return values
++
++    def summary(self) -> dict:
++        """
++        Summarize the table: the document count and, for every flattened
++        (dotted) field, in how many documents it is present and how many
++        distinct values it has.
++        """
++
++        docs = self.all()
++        names = set()
++        for doc in docs:
++            names.update(flatten(doc))
++
++        fields = sorted(names)
++        rows = self.select(fields)
++        return {
++            'count': len(docs),
++            'fields': {
++                f: {
++                    'present': sum(1 for row in rows if f in row),
++                    'distinct': len(self.distinct(f)),
++                }
++                for f in fields
++            },
++        }
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..0ddac74 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,25 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: abc.Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep``. Non-mapping values (including
++    lists and tuples) and empty nested mappings are kept as leaf values.
++    The input is not modified.
++    """
++    result = {}
++
++    def _walk(mapping, prefix):
++        for key, value in mapping.items():
++            path = prefix + sep + str(key) if prefix is not None else str(key)
++            if isinstance(value, abc.Mapping) and len(value) > 0:
++                _walk(value, path)
++            else:
++                result[path] = value
++
++    _walk(doc, None)
++    return result

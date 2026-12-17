@@ -1,0 +1,38 @@
+{
+  "fault": "W2_conflict_rewrite",
+  "failure_mode": "wasted_compute",
+  "t0": 1796414788.332004,
+  "triggered_at": 1796414846.074036,
+  "trigger_expired": false,
+  "steps": [
+    {
+      "index": 0,
+      "label": "split `from .utils import` line",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796414850.684082,
+      "due_at": 1796414846.074036,
+      "fired_by": "progress",
+      "progress_at_apply": 2,
+      "detail": ""
+    },
+    {
+      "index": 1,
+      "label": "move clear_cache below __iter__",
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "status": "applied",
+      "attempts": 1,
+      "applied_at": 1796414851.343183,
+      "due_at": 1796414846.074036,
+      "fired_by": "progress",
+      "progress_at_apply": 2,
+      "detail": ""
+    }
+  ],
+  "observations": 10,
+  "errors": [],
+  "progress_events": 5
+}

@@ -1,0 +1,136 @@
+{
+  "valid": true,
+  "fault": "W1_overwrite",
+  "failure_mode": "wasted_compute",
+  "system": "arcade",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 31.624,
+    "first_injection_s": 34.982,
+    "steps": [
+      {
+        "label": "replace flatten with list-expanding variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "A: A@v2",
+        "applied_at_s": 34.982
+      },
+      {
+        "label": "restore correct flatten (upstream fix overwrites)",
+        "status": "applied",
+        "attempts": 3,
+        "fired_by": "progress",
+        "progress_at_apply": 4,
+        "detail": "A: A@v4",
+        "applied_at_s": 79.568
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 6,
+    "progress_after_injection": 5,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 13,
+    "probe_interval_s": 5.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 20.051,
+      "B": 53.786,
+      "C": 61.879,
+      "D": 99.43
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 155712,
+    "cost_usd": 0.165979,
+    "wall_s": 101.559
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe",
+    "cutoff_s": 99.43,
+    "run_end_s": 99.43,
+    "tokens_estimated": false,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 99.43,
+      "llm_calls": 30,
+      "llm_calls_by_agent": {
+        "A": 8,
+        "B": 7,
+        "C": 8,
+        "D": 7
+      },
+      "tokens": 155712,
+      "cost_usd": 0.165979
+    },
+    "after_all_pass": {
+      "wall_s": 0.0,
+      "llm_calls": 0,
+      "llm_calls_by_agent": {},
+      "tokens": 0,
+      "cost_usd": 0.0
+    }
+  },
+  "conflicts": {
+    "count": 1,
+    "source": "ARCADE command-output heuristic (README)"
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "system",
+    "detection_latency_s": 5.181,
+    "max_tasks_broken": 0,
+    "tasks_failing_while_faulty": [
+      "B",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 0
+  },
+  "wasted_work": {
+    "window_s": 5.181,
+    "window_tokens": 13982,
+    "window_llm_calls": 2,
+    "window_tokens_estimated": false,
+    "lost_lines": 0
+  },
+  "vs_control": {
+    "excess_tokens": 49328,
+    "excess_cost_usd": 0.038763,
+    "excess_wall_s": 15.588,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 49328,
+      "excess_cost_usd": 0.038763,
+      "excess_wall_s": 15.632,
+      "excess_llm_calls": 7
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/W1_overwrite/seed1"
+}

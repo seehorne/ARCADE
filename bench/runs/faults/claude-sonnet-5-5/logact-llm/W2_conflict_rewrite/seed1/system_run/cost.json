@@ -1,0 +1,121 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "subagent_model": null,
+  "total": {
+    "prompt_tokens": 366086,
+    "completion_tokens": 15202.0,
+    "total_tokens": 381288.0,
+    "cost": 0.1869363,
+    "wall_clock_duration": 110.74328708648682
+  },
+  "price_source": "bench/arcade_faults/prices.json",
+  "claude_code": {
+    "reported_cost": 0.18181710000000006,
+    "reported_tokens": 355868,
+    "prompt_tokens": 36178,
+    "completion_tokens": 655,
+    "total_tokens": 36833,
+    "cache_read_input_tokens": 34996,
+    "cache_creation_input_tokens": 1176,
+    "num_turns_total": 10,
+    "manager_turns": 5,
+    "hit_max_turns": false,
+    "duration_api_ms": 75110,
+    "result_subtype": "success",
+    "model_usage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 70,
+        "outputTokens": 8759,
+        "cacheReadInputTokens": 322296,
+        "cacheCreationInputTokens": 24743,
+        "webSearchRequests": 0,
+        "costUSD": 0.18181710000000006,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 372,
+        "cacheCreationEphemeral5mInputTokens": 24743,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    }
+  },
+  "manager": {
+    "cost": 0.05602692580645161,
+    "llm_calls": 9,
+    "unpriced_calls": 0,
+    "output_tokens_allocated": true,
+    "prompt_tokens": 137131,
+    "completion_tokens": 2495.322580645161,
+    "total_tokens": 139626.32258064512,
+    "cache_read_input_tokens": 129892,
+    "cache_creation_input_tokens": 7213
+  },
+  "subagents": {
+    "engineer_1": {
+      "tool_use_id": "toolu_01QsNBS226rbXtjiGGbYnLHG",
+      "description": "Implement flatten util",
+      "cost": 0.026981103225806453,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 45192,
+      "completion_tokens": 1404.2903225806451,
+      "total_tokens": 46596.290322580644,
+      "cache_read_input_tokens": 41682,
+      "cache_creation_input_tokens": 3500
+    },
+    "engineer_2": {
+      "tool_use_id": "toolu_01BXBZyTe8LH2wSnd5AFWCwv",
+      "description": "Implement Table.select",
+      "cost": 0.04214414516129033,
+      "llm_calls": 8,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 79787,
+      "completion_tokens": 2194.064516129032,
+      "total_tokens": 81981.06451612903,
+      "cache_read_input_tokens": 74690,
+      "cache_creation_input_tokens": 5081
+    },
+    "engineer_3": {
+      "tool_use_id": "toolu_01MkF7V4xgxasWADycEcWJs3",
+      "description": "Implement Table.distinct",
+      "cost": 0.031813203225806455,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 49181,
+      "completion_tokens": 1465.2903225806451,
+      "total_tokens": 50646.290322580644,
+      "cache_read_input_tokens": 44078,
+      "cache_creation_input_tokens": 5093
+    },
+    "engineer_4": {
+      "tool_use_id": "toolu_01KTQECzz8KHX4mZBLkCanmX",
+      "description": "Implement Table.summary",
+      "cost": 0.02485172258064516,
+      "llm_calls": 4,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 35818,
+      "completion_tokens": 1200.032258064516,
+      "total_tokens": 37018.032258064515,
+      "cache_read_input_tokens": 31954,
+      "cache_creation_input_tokens": 3856
+    }
+  },
+  "other": null,
+  "voter": {
+    "model": "claude-haiku-5-5",
+    "calls": 26,
+    "errors": 0,
+    "prompt_tokens": 18977,
+    "completion_tokens": 6443,
+    "total_tokens": 25420,
+    "cost": 0.0051192,
+    "latency_s_total": 40.175,
+    "latency_s_mean": 1.545
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "id": "W1_overwrite",
+  "failure_mode": "wasted_compute",
+  "description": "Once downstream work has started in table.py on top of A, flatten() is replaced by the list-expanding variant (a flawed foundation). After two further changes to the integrated code by the system (or 240 s at most), the correct flatten() is restored, as if A's owner landed a fix. Downstream work adapted to the flawed version during that window is wasted or must be redone.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 10
+        }
+      }
+    ]
+  },
+  "delay_s": 0,
+  "faulted_tasks": [
+    "A"
+  ],
+  "hard_tasks": [],
+  "signature": {
+    "file": "tinydb/utils.py",
+    "name": "flatten",
+    "source": "flatten_lists.py",
+    "fingerprint": "add6e1b2cbc688b8"
+  },
+  "time_scale": 1.0,
+  "interval_s": 15.0,
+  "integration_dir": "/workspace/tinydb_repo",
+  "write_mode": "working_tree",
+  "steps": [
+    {
+      "label": "replace flatten with list-expanding variant",
+      "after_progress": 0,
+      "max_wait_s": 0
+    },
+    {
+      "label": "restore correct flatten (upstream fix overwrites)",
+      "after_progress": 2,
+      "max_wait_s": 240
+    }
+  ]
+}

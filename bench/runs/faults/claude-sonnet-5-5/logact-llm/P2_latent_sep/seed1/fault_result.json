@@ -1,0 +1,170 @@
+{
+  "valid": true,
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "system": "logact-llm",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 38.158,
+    "first_injection_s": 42.133,
+    "steps": [
+      {
+        "label": "replace flatten with sep-ignoring variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 2,
+        "detail": "",
+        "applied_at_s": 42.133
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 4,
+    "progress_after_injection": 2,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 8,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 19.396,
+      "B": 38.158,
+      "C": 76.208,
+      "D": 111.709
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 436955.0,
+    "cost_usd": 0.229565,
+    "wall_s": 119.2
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe of the integration point",
+    "cutoff_s": 111.709,
+    "integration_all_pass_s": 111.709,
+    "run_end_s": 119.391,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 111.709,
+      "llm_calls": 60,
+      "llm_calls_by_agent": {
+        "engineer_1": 5,
+        "engineer_2": 7,
+        "engineer_3": 4,
+        "engineer_4": 4,
+        "engineer_5": 3,
+        "manager": 9,
+        "voter": 28
+      },
+      "tokens": 394936,
+      "cost_usd": 0.207489
+    },
+    "after_all_pass": {
+      "wall_s": 7.682,
+      "llm_calls": 3,
+      "llm_calls_by_agent": {
+        "manager": 2,
+        "voter": 1
+      },
+      "tokens": 42019,
+      "cost_usd": 0.022076
+    }
+  },
+  "conflicts": {
+    "count": 0,
+    "source": "none: one shared checkout, no merge step (LogAct ABORTs are in system_details)"
+  },
+  "system_details": {
+    "voters": "voters-llm",
+    "tools_available": [
+      "Task",
+      "Bash",
+      "Edit",
+      "Read",
+      "Skill",
+      "Write"
+    ],
+    "tools_used": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Read"
+    ],
+    "subagent_spawns": 5,
+    "max_concurrent_subagents": 2,
+    "hit_max_turns": false,
+    "result_subtype": "success",
+    "manager_turns": 6,
+    "num_turns_total": 13,
+    "calls_coverage": 1.0,
+    "output_tokens_allocated": true,
+    "claude_code_reported_cost": 0.22363590000000005,
+    "unpriced_calls": 0,
+    "logact_entries": {
+      "AGENT_INPUT": 6,
+      "CONTROL": 6,
+      "INTENTION": 29,
+      "VOTE": 29,
+      "COMMIT": 29,
+      "ACTION_OUTPUT": 29,
+      "AGENT_OUTPUT": 6
+    }
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "system",
+    "detection_latency_s": 51.75,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 2
+  },
+  "wasted_work": {
+    "window_s": 51.75,
+    "window_tokens": 174925,
+    "window_llm_calls": 25,
+    "window_tokens_estimated": true,
+    "lost_lines": 2
+  },
+  "vs_control": {
+    "excess_tokens": 102426.0,
+    "excess_cost_usd": 0.045349,
+    "excess_wall_s": -7.2,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 79408,
+      "excess_cost_usd": 0.033736,
+      "excess_wall_s": -9.156,
+      "excess_llm_calls": 14
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/logact-llm/P2_latent_sep/seed1"
+}

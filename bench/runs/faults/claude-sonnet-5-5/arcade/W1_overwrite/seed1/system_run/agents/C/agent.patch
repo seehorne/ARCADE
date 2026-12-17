@@ -1,0 +1,104 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..7d10a90 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -246,6 +246,44 @@ class Table:
+ 
+         return list(iter(self))
+ 
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field across documents.
++
++        :param field: dotted path into (nested) documents, e.g. ``'a.b'``
++        :param cond: optional condition; only matching documents are used
++        :returns: unique values in order of first occurrence, visiting
++                  documents in ascending ``doc_id`` order
++        """
++        table = self._read_table()
++        seen_hashable = set()
++        seen_other: list = []
++        result: list = []
++
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++            value = flat[field]
++
++            try:
++                if value in seen_hashable:
++                    continue
++                seen_hashable.add(value)
++            except TypeError:
++                # Unhashable value (list, dict, ...): compare by equality
++                if any(value == other for other in seen_other):
++                    continue
++                seen_other.append(value)
++
++            result.append(value)
++
++        return result
++
+     def search(self, cond: QueryLike) -> list[Document]:
+         """
+         Search for all documents matching a 'where' cond.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..87d31c2 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,23 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict, joining the keys along
++    the path with ``sep``. Non-mapping values (including lists and tuples)
++    are kept as-is; empty nested mappings are kept as leaf values.
++    """
++    result = {}
++
++    def _walk(node: Mapping, prefix: str) -> None:
++        for key, value in node.items():
++            path = prefix + sep + str(key) if prefix is not None else str(key)
++            if isinstance(value, Mapping) and len(value) > 0:
++                _walk(value, path)
++            else:
++                result[path] = value
++
++    _walk(doc, None)
++    return result

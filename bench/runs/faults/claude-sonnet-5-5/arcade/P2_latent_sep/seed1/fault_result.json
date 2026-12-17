@@ -1,0 +1,127 @@
+{
+  "valid": true,
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "system": "arcade",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 29.111,
+    "first_injection_s": 32.107,
+    "steps": [
+      {
+        "label": "replace flatten with sep-ignoring variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "A: A@v2",
+        "applied_at_s": 32.107
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 6,
+    "progress_after_injection": 5,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 12,
+    "probe_interval_s": 5.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 19.66,
+      "B": 50.587,
+      "C": 58.712,
+      "D": 78.727
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 156738,
+    "cost_usd": 0.156715,
+    "wall_s": 82.595
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe",
+    "cutoff_s": 78.727,
+    "run_end_s": 78.727,
+    "tokens_estimated": false,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 78.727,
+      "llm_calls": 29,
+      "llm_calls_by_agent": {
+        "A": 8,
+        "B": 7,
+        "C": 9,
+        "D": 5
+      },
+      "tokens": 156738,
+      "cost_usd": 0.156715
+    },
+    "after_all_pass": {
+      "wall_s": 0.0,
+      "llm_calls": 0,
+      "llm_calls_by_agent": {},
+      "tokens": 0,
+      "cost_usd": 0.0
+    }
+  },
+  "conflicts": {
+    "count": 0,
+    "source": "ARCADE command-output heuristic (README)"
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "system",
+    "detection_latency_s": 5.139,
+    "max_tasks_broken": 0,
+    "tasks_failing_while_faulty": [
+      "B",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 0
+  },
+  "wasted_work": {
+    "window_s": 5.139,
+    "window_tokens": 22231,
+    "window_llm_calls": 3,
+    "window_tokens_estimated": false,
+    "lost_lines": 0
+  },
+  "vs_control": {
+    "excess_tokens": 50354,
+    "excess_cost_usd": 0.029499,
+    "excess_wall_s": -3.376,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 50354,
+      "excess_cost_usd": 0.029499,
+      "excess_wall_s": -5.071,
+      "excess_llm_calls": 6
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/arcade/P2_latent_sep/seed1"
+}

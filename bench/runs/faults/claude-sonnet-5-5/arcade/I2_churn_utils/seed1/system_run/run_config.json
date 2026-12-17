@@ -1,0 +1,24 @@
+{
+  "run_id": "system_run",
+  "taskset": "tinydb_diamond",
+  "scripted": null,
+  "strategy": "arcade",
+  "verification": "gate",
+  "verify": null,
+  "inject": false,
+  "kill": null,
+  "fault": "I2_churn_utils",
+  "fault_interval_s": 5.0,
+  "fault_time_scale": 1.0,
+  "scripted_pace_s": 0.0,
+  "checkpoint_policy": "every_step",
+  "checkpoint_budget": 0.05,
+  "scripted_tokens": null,
+  "crash": null,
+  "handoff": true,
+  "model_name": "anthropic/claude-sonnet-5-5",
+  "agent_kwargs": {
+    "cost_limit": 1.5
+  },
+  "started_at": "2026-12-04T18:07:14.873541+00:00"
+}

@@ -1,0 +1,89 @@
+{
+  "valid": true,
+  "fault": "none",
+  "failure_mode": "control",
+  "system": "storm",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": false,
+    "trigger_expired": false,
+    "triggered_at_s": null,
+    "first_injection_s": null,
+    "steps": [],
+    "steps_not_landed": 0,
+    "progress_events": 4,
+    "progress_after_injection": null,
+    "exercised": false,
+    "injector_errors": [],
+    "probe_count": 8,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 38.805,
+      "B": 57.364,
+      "C": 76.663,
+      "D": 95.017
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 935498,
+    "cost_usd": 0.460406,
+    "wall_s": 113.6
+  },
+  "phases": {
+    "cutoff": "all tasks pass at every later probe",
+    "cutoff_s": 95.017,
+    "run_end_s": 124.344,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "until_all_pass": {
+      "wall_s": 95.017,
+      "llm_calls": 37,
+      "llm_calls_by_agent": {
+        "engineer_1": 15,
+        "engineer_2": 14,
+        "manager": 8
+      },
+      "tokens": 766772,
+      "cost_usd": 0.377367
+    },
+    "after_all_pass": {
+      "wall_s": 29.327,
+      "llm_calls": 8,
+      "llm_calls_by_agent": {
+        "engineer_1": 3,
+        "engineer_2": 2,
+        "manager": 3
+      },
+      "tokens": 168726,
+      "cost_usd": 0.083039
+    }
+  },
+  "conflicts": {
+    "count": 12,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/storm/none/seed1"
+}

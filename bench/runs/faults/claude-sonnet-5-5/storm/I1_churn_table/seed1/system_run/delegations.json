@@ -1,0 +1,56 @@
+{
+  "delegation_plan": {
+    "first_round": {
+      "num_agents": 1,
+      "reasoning": "The working tree is clean, so there was nothing to commit. Feature A (flatten in tinydb/utils.py) is the root dependency. B (select) and C (distinct) both import it, and D (summary) needs B and C. Nothing else can start until A is merged, so a second engineer would only be blocked or would guess at the helper's behavior. A is small, so one engineer does it first. Once A is merged, B goes to one engineer and C to the other, in parallel. D follows after both are merged.",
+      "tasks": [
+        {
+          "engineer_id": "engineer_1",
+          "task_id": "task-A-flatten",
+          "file_path": "tinydb/utils.py",
+          "functions_to_implement": [
+            "flatten"
+          ],
+          "complexity": "simple",
+          "instruction": "Repository layout: TinyDB is a small Python package in tinydb/. tinydb/utils.py holds helpers (LRUCache, FrozenDict, freeze, with_typehint) and an `__all__` tuple, currently ('LRUCache', 'freeze', 'with_typehint'). tinydb/table.py holds the Table class. Tests are in tests/ and run with `python -m pytest -q tests/`. The flatten helper you add will later be used by new Table methods (select, distinct, summary) that other engineers will write. Keep the signature exact. Task: add `flatten(doc: Mapping, sep: str = '.') -> dict` to tinydb/utils.py. Import Mapping from collections.abc at the top of the file if it is not already imported. Add 'flatten' to `__all__`. Behavior: (1) Nested mappings are flattened recursively, and the keys along the path are joined with sep. For example, {'a': {'b': 1}, 'c': 2} becomes {'a.b': 1, 'c': 2}. (2) Non-mapping values, including lists and tuples, are kept as-is and never descended into. For example, {'a': [1, {'b': 2}]} stays {'a': [1, {'b': 2}]}. (3) An empty nested mapping is kept as a leaf value. For example, {'a': {}} stays {'a': {}}. (4) Non-string keys are converted with str(). For example, {1: {2: 'x'}} becomes {'1.2': 'x'}. (5) Key order follows the input's iteration order, depth-first. (6) The input must not be modified. Run `python -m pytest -q tests/` to confirm all existing tests still pass, then commit locally when done."
+        }
+      ]
+    },
+    "remaining_tasks": [
+      {
+        "task_id": "task-B-select",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.select"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten"
+        ]
+      },
+      {
+        "task_id": "task-C-distinct",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.distinct"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-A-flatten"
+        ]
+      },
+      {
+        "task_id": "task-D-summary",
+        "file_path": "tinydb/table.py",
+        "functions_to_implement": [
+          "Table.summary"
+        ],
+        "complexity": "medium",
+        "depends_on": [
+          "task-B-select",
+          "task-C-distinct"
+        ]
+      }
+    ]
+  }
+}

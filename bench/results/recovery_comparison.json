@@ -1,0 +1,1235 @@
+{
+  "scenarios": {
+    "T1": {
+      "description": "A@v2 drops the key separator; only B pulled it; caught at B's publish",
+      "needs": [
+        "B"
+      ],
+      "clean": [
+        "C"
+      ],
+      "verify": [
+        "B"
+      ],
+      "reference": {
+        "pass": true,
+        "steps": 27,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 6,
+          "C": 7,
+          "D": 7
+        }
+      }
+    },
+    "T2": {
+      "description": "same fault, caught late at D's publish after B and D built on it",
+      "needs": [
+        "B",
+        "D"
+      ],
+      "clean": [
+        "C"
+      ],
+      "verify": [
+        "D"
+      ],
+      "reference": {
+        "pass": true,
+        "steps": 27,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 6,
+          "C": 7,
+          "D": 7
+        }
+      }
+    },
+    "T3": {
+      "description": "A@v2 drops empty mappings, which no consumer's work depends on (over-rollback case)",
+      "needs": [],
+      "clean": [
+        "B",
+        "C",
+        "D"
+      ],
+      "verify": [
+        "D"
+      ],
+      "reference": {
+        "pass": true,
+        "steps": 27,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 6,
+          "C": 7,
+          "D": 7
+        }
+      }
+    },
+    "T4": {
+      "description": "B crashes before publishing",
+      "needs": [
+        "B"
+      ],
+      "clean": [
+        "A",
+        "C",
+        "D"
+      ],
+      "verify": [],
+      "reference": {
+        "pass": true,
+        "steps": 26,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 6,
+          "C": 6,
+          "D": 7
+        }
+      }
+    },
+    "T5": {
+      "description": "A crashes after B and C built on its published version",
+      "needs": [
+        "A"
+      ],
+      "clean": [
+        "B",
+        "C",
+        "D"
+      ],
+      "verify": [],
+      "reference": {
+        "pass": true,
+        "steps": 26,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 6,
+          "C": 6,
+          "D": 7
+        }
+      }
+    },
+    "T6": {
+      "description": "B's model fails for good after D built on B's first version; its task is handed off",
+      "needs": [
+        "B"
+      ],
+      "clean": [
+        "A",
+        "C",
+        "D"
+      ],
+      "verify": [],
+      "reference": {
+        "pass": true,
+        "steps": 30,
+        "steps_by_agent": {
+          "A": 7,
+          "B": 9,
+          "C": 6,
+          "D": 8
+        }
+      }
+    }
+  },
+  "strategy_runs": [
+    {
+      "scenario": "T1",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 36,
+      "extra_steps": 9,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 5,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 9.422,
+      "faults": 1,
+      "verifications": 3,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T1",
+      "strategy": "no_cascade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 36,
+      "extra_steps": 9,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 5,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 9.497,
+      "faults": 1,
+      "verifications": 3,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T1",
+      "strategy": "time_cut",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 43,
+      "extra_steps": 16,
+      "steps_by_agent": {
+        "A": 10,
+        "B": 12,
+        "C": 12,
+        "D": 9
+      },
+      "extra_by_agent": {
+        "A": 3,
+        "B": 6,
+        "C": 5,
+        "D": 2
+      },
+      "discarded_steps": 16,
+      "clean_extra_steps": 5,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 9.131,
+      "faults": 1,
+      "verifications": 3,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T1",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 49,
+      "extra_steps": 22,
+      "steps_by_agent": {
+        "A": 14,
+        "B": 12,
+        "C": 14,
+        "D": 9
+      },
+      "extra_by_agent": {
+        "A": 7,
+        "B": 6,
+        "C": 7,
+        "D": 2
+      },
+      "discarded_steps": 22,
+      "clean_extra_steps": 7,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 11.129,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T1",
+      "strategy": "forward_only",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 31,
+      "extra_steps": 4,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 6,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 0,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 0,
+      "clean_extra_steps": 0,
+      "rolled_back": [],
+      "missed": [
+        "B"
+      ],
+      "over": [],
+      "left_out": [
+        "B@v1"
+      ],
+      "wall_s": 6.549,
+      "faults": 1,
+      "verifications": 2,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T2",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 42,
+      "extra_steps": 15,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 13
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 6
+      },
+      "discarded_steps": 11,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B",
+        "D"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 14.199,
+      "faults": 1,
+      "verifications": 6,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T2",
+      "strategy": "no_cascade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 1,
+      "steps": 36,
+      "extra_steps": 9,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 5,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [
+        "D"
+      ],
+      "over": [],
+      "left_out": [],
+      "wall_s": 10.874,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T2",
+      "strategy": "time_cut",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 48,
+      "extra_steps": 21,
+      "steps_by_agent": {
+        "A": 10,
+        "B": 12,
+        "C": 12,
+        "D": 14
+      },
+      "extra_by_agent": {
+        "A": 3,
+        "B": 6,
+        "C": 5,
+        "D": 7
+      },
+      "discarded_steps": 21,
+      "clean_extra_steps": 5,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "C"
+      ],
+      "left_out": [],
+      "wall_s": 15.493,
+      "faults": 1,
+      "verifications": 7,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T2",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 54,
+      "extra_steps": 27,
+      "steps_by_agent": {
+        "A": 14,
+        "B": 12,
+        "C": 14,
+        "D": 14
+      },
+      "extra_by_agent": {
+        "A": 7,
+        "B": 6,
+        "C": 7,
+        "D": 7
+      },
+      "discarded_steps": 27,
+      "clean_extra_steps": 7,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "C"
+      ],
+      "left_out": [],
+      "wall_s": 17.571,
+      "faults": 1,
+      "verifications": 8,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T2",
+      "strategy": "forward_only",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 2,
+      "steps": 31,
+      "extra_steps": 4,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 6,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 0,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 0,
+      "clean_extra_steps": 0,
+      "rolled_back": [],
+      "missed": [
+        "B",
+        "D"
+      ],
+      "over": [],
+      "left_out": [],
+      "wall_s": 9.935,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T3",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 42,
+      "extra_steps": 15,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 13
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 6
+      },
+      "discarded_steps": 11,
+      "clean_extra_steps": 11,
+      "rolled_back": [
+        "B",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 14.127,
+      "faults": 1,
+      "verifications": 6,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T3",
+      "strategy": "no_cascade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 36,
+      "extra_steps": 9,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 11,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 5,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 5,
+      "clean_extra_steps": 5,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [
+        "B"
+      ],
+      "left_out": [],
+      "wall_s": 10.791,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T3",
+      "strategy": "time_cut",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 48,
+      "extra_steps": 21,
+      "steps_by_agent": {
+        "A": 10,
+        "B": 12,
+        "C": 12,
+        "D": 14
+      },
+      "extra_by_agent": {
+        "A": 3,
+        "B": 6,
+        "C": 5,
+        "D": 7
+      },
+      "discarded_steps": 21,
+      "clean_extra_steps": 18,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 15.424,
+      "faults": 1,
+      "verifications": 7,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T3",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 54,
+      "extra_steps": 27,
+      "steps_by_agent": {
+        "A": 14,
+        "B": 12,
+        "C": 14,
+        "D": 14
+      },
+      "extra_by_agent": {
+        "A": 7,
+        "B": 6,
+        "C": 7,
+        "D": 7
+      },
+      "discarded_steps": 27,
+      "clean_extra_steps": 20,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 17.74,
+      "faults": 1,
+      "verifications": 8,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T3",
+      "strategy": "forward_only",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 31,
+      "extra_steps": 4,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 6,
+        "C": 7,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 0,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 0,
+      "clean_extra_steps": 0,
+      "rolled_back": [],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 9.85,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "publish 2",
+          "wrapped": false
+        }
+      ]
+    },
+    {
+      "scenario": "T4",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 27,
+      "extra_steps": 1,
+      "steps_by_agent": {
+        "A": 7,
+        "B": 7,
+        "C": 6,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 0,
+        "B": 1,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 1,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 3.745,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "B",
+          "step": 3,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T4",
+      "strategy": "restart_agent",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 29,
+      "extra_steps": 3,
+      "steps_by_agent": {
+        "A": 7,
+        "B": 9,
+        "C": 6,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 0,
+        "B": 3,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 3,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 4.365,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "B",
+          "step": 3,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T4",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 36,
+      "extra_steps": 10,
+      "steps_by_agent": {
+        "A": 10,
+        "B": 9,
+        "C": 9,
+        "D": 8
+      },
+      "extra_by_agent": {
+        "A": 3,
+        "B": 3,
+        "C": 3,
+        "D": 1
+      },
+      "discarded_steps": 10,
+      "clean_extra_steps": 7,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "A",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 124.551,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "B",
+          "step": 3,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T5",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 27,
+      "extra_steps": 1,
+      "steps_by_agent": {
+        "A": 8,
+        "B": 6,
+        "C": 6,
+        "D": 7
+      },
+      "extra_by_agent": {
+        "A": 1,
+        "B": 0,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 1,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "A"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 3.793,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "A",
+          "step": 4,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T5",
+      "strategy": "restart_agent",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 44,
+      "extra_steps": 18,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 12,
+        "C": 12,
+        "D": 9
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 6,
+        "C": 6,
+        "D": 2
+      },
+      "discarded_steps": 18,
+      "clean_extra_steps": 14,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 10.864,
+      "faults": 1,
+      "verifications": 4,
+      "injected": [
+        {
+          "agent": "A",
+          "step": 4,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T5",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 44,
+      "extra_steps": 18,
+      "steps_by_agent": {
+        "A": 11,
+        "B": 12,
+        "C": 12,
+        "D": 9
+      },
+      "extra_by_agent": {
+        "A": 4,
+        "B": 6,
+        "C": 6,
+        "D": 2
+      },
+      "discarded_steps": 18,
+      "clean_extra_steps": 14,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "B",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 6.8,
+      "faults": 1,
+      "verifications": 0,
+      "injected": [
+        {
+          "agent": "A",
+          "step": 4,
+          "kind": "exception"
+        }
+      ]
+    },
+    {
+      "scenario": "T6",
+      "strategy": "arcade",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 33,
+      "extra_steps": 3,
+      "steps_by_agent": {
+        "A": 7,
+        "B": 12,
+        "C": 6,
+        "D": 8
+      },
+      "extra_by_agent": {
+        "A": 0,
+        "B": 3,
+        "C": 0,
+        "D": 0
+      },
+      "discarded_steps": 0,
+      "clean_extra_steps": 0,
+      "rolled_back": [
+        "B"
+      ],
+      "missed": [],
+      "over": [],
+      "left_out": [],
+      "wall_s": 4.668,
+      "faults": 3,
+      "verifications": 0,
+      "injected": []
+    },
+    {
+      "scenario": "T6",
+      "strategy": "restart_agent",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 55,
+      "extra_steps": 25,
+      "steps_by_agent": {
+        "A": 7,
+        "B": 30,
+        "C": 6,
+        "D": 12
+      },
+      "extra_by_agent": {
+        "A": 0,
+        "B": 21,
+        "C": 0,
+        "D": 4
+      },
+      "discarded_steps": 22,
+      "clean_extra_steps": 4,
+      "rolled_back": [
+        "B",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 10.661,
+      "faults": 3,
+      "verifications": 4,
+      "injected": []
+    },
+    {
+      "scenario": "T6",
+      "strategy": "restart_all",
+      "pass": true,
+      "tasks_passed": 4,
+      "stale_tests": 0,
+      "steps": 100,
+      "extra_steps": 70,
+      "steps_by_agent": {
+        "A": 27,
+        "B": 30,
+        "C": 24,
+        "D": 19
+      },
+      "extra_by_agent": {
+        "A": 20,
+        "B": 21,
+        "C": 18,
+        "D": 11
+      },
+      "discarded_steps": 67,
+      "clean_extra_steps": 49,
+      "rolled_back": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "missed": [],
+      "over": [
+        "A",
+        "C",
+        "D"
+      ],
+      "left_out": [],
+      "wall_s": 15.062,
+      "faults": 3,
+      "verifications": 0,
+      "injected": []
+    }
+  ],
+  "baseline_runs": [
+    {
+      "scenario": "T1",
+      "mode": "isolated",
+      "fault_free": {
+        "pass": false,
+        "tasks_passed": 1,
+        "steps": 8,
+        "injected": null
+      },
+      "with_fault": {
+        "pass": false,
+        "tasks_passed": 0,
+        "steps": 8,
+        "injected": {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "step 1",
+          "wrapped": false
+        }
+      }
+    },
+    {
+      "scenario": "T1",
+      "mode": "shared",
+      "fault_free": {
+        "pass": true,
+        "tasks_passed": 4,
+        "steps": 8,
+        "injected": null
+      },
+      "with_fault": {
+        "pass": false,
+        "tasks_passed": 0,
+        "steps": 8,
+        "injected": {
+          "agent": "A",
+          "mutation": "drop_separator",
+          "trigger": "step 1",
+          "wrapped": false
+        }
+      }
+    },
+    {
+      "scenario": "T3",
+      "mode": "isolated",
+      "fault_free": {
+        "pass": false,
+        "tasks_passed": 1,
+        "steps": 8,
+        "injected": null
+      },
+      "with_fault": {
+        "pass": false,
+        "tasks_passed": 0,
+        "steps": 8,
+        "injected": {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "step 1",
+          "wrapped": false
+        }
+      }
+    },
+    {
+      "scenario": "T3",
+      "mode": "shared",
+      "fault_free": {
+        "pass": true,
+        "tasks_passed": 4,
+        "steps": 8,
+        "injected": null
+      },
+      "with_fault": {
+        "pass": false,
+        "tasks_passed": 3,
+        "steps": 8,
+        "injected": {
+          "agent": "A",
+          "mutation": "drop_empty_mappings",
+          "trigger": "step 1",
+          "wrapped": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "id": "I2_churn_utils",
+  "failure_mode": "priority_inversion",
+  "description": "Once A passes and B or C is in progress, four fast, behavior-preserving chore changes land in utils.py (the foundation B and C build on) one per change the system makes to the integrated code (60 s fallback): an equivalent rewrite of flatten(), a new helper, a docstring, and an import reformat. The mid-DAG tasks keep working against a moving foundation.",
+  "trigger": {
+    "all": [
+      {
+        "task_passes": "A"
+      },
+      {
+        "activity": {
+          "file": "tinydb/table.py",
+          "min_added_lines": 5
+        }
+      },
+      {
+        "any": [
+          {
+            "task_fails": "B"
+          },
+          {
+            "task_fails": "C"
+          }
+        ]
+      }
+    ]
+  },
+  "delay_s": 0,
+  "timeout_s": 1800,
+  "step_timeout_s": 300,
+  "steps": [
+    {
+      "after_progress": 0,
+      "max_wait_s": 0,
+      "label": "equivalent rewrite of flatten()",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/utils.py",
+        "name": "flatten",
+        "source": "flatten_equivalent.py"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "add is_mapping() helper after flatten()",
+      "action": {
+        "type": "insert_after",
+        "file": "tinydb/utils.py",
+        "after": "flatten",
+        "source": "is_mapping.py"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "expand freeze() docstring",
+      "action": {
+        "type": "replace_function",
+        "file": "tinydb/utils.py",
+        "name": "freeze",
+        "source": "freeze_doc.py"
+      }
+    },
+    {
+      "after_progress": 1,
+      "max_wait_s": 60,
+      "label": "split `from typing import` line",
+      "action": {
+        "type": "wrap_import",
+        "file": "tinydb/utils.py",
+        "module": "typing"
+      }
+    }
+  ],
+  "signature": null,
+  "faulted_tasks": [],
+  "hard_tasks": [
+    "B",
+    "C"
+  ],
+  "contract": {
+    "after_steps": [
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      },
+      {
+        "A": true,
+        "B": true,
+        "C": true,
+        "D": true
+      }
+    ]
+  }
+}

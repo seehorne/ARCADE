@@ -1,0 +1,124 @@
+{
+  "model": "anthropic/claude-sonnet-5-5",
+  "subagent_model": null,
+  "total": {
+    "prompt_tokens": 384934,
+    "completion_tokens": 11832.999999999998,
+    "total_tokens": 396767.0,
+    "cost": 0.2369738,
+    "wall_clock_duration": 92.5369930267334
+  },
+  "price_source": "bench/arcade_faults/prices.json",
+  "claude_code": {
+    "reported_cost": 0.23697379999999998,
+    "reported_tokens": 396767,
+    "prompt_tokens": 93582,
+    "completion_tokens": 1834,
+    "total_tokens": 95416,
+    "cache_read_input_tokens": 89168,
+    "cache_creation_input_tokens": 4402,
+    "num_turns_total": 11,
+    "manager_turns": 4,
+    "hit_max_turns": false,
+    "duration_api_ms": 92348,
+    "result_subtype": "success",
+    "model_usage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 72,
+        "outputTokens": 11833,
+        "cacheReadInputTokens": 351523,
+        "cacheCreationInputTokens": 33339,
+        "webSearchRequests": 0,
+        "costUSD": 0.23697379999999998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1019,
+        "cacheCreationEphemeral5mInputTokens": 33339,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    }
+  },
+  "manager": {
+    "cost": 0.07134377272727273,
+    "llm_calls": 10,
+    "unpriced_calls": 0,
+    "output_tokens_allocated": true,
+    "prompt_tokens": 162067,
+    "completion_tokens": 3325.727272727272,
+    "total_tokens": 165392.72727272732,
+    "cache_read_input_tokens": 152945,
+    "cache_creation_input_tokens": 9096
+  },
+  "subagents": {
+    "engineer_1": {
+      "tool_use_id": "toolu_018SmFzZfktdooP1mSyjwXwM",
+      "description": "Implement flatten util",
+      "cost": 0.029773436363636368,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 45696,
+      "completion_tokens": 1657.3636363636363,
+      "total_tokens": 47353.36363636364,
+      "cache_read_input_tokens": 42098,
+      "cache_creation_input_tokens": 3588
+    },
+    "engineer_2": {
+      "tool_use_id": "toolu_01XLiVGjy4CdG8nHQDsfPyBU",
+      "description": "Implement Table.select",
+      "cost": 0.03746626363636364,
+      "llm_calls": 6,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 56599,
+      "completion_tokens": 2157.6363636363635,
+      "total_tokens": 58756.63636363637,
+      "cache_read_input_tokens": 52334,
+      "cache_creation_input_tokens": 4253
+    },
+    "engineer_3": {
+      "tool_use_id": "toolu_01Ls5eVV5CY5dACqu41KuVC8",
+      "description": "Implement Table.distinct",
+      "cost": 0.03964853636363636,
+      "llm_calls": 5,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 51615,
+      "completion_tokens": 1951.3636363636363,
+      "total_tokens": 53566.36363636364,
+      "cache_read_input_tokens": 45374,
+      "cache_creation_input_tokens": 6231
+    },
+    "engineer_4": {
+      "tool_use_id": "toolu_017aEb9L3MB2MNvysHXwtu1W",
+      "description": "Fix flatten and adapt distinct",
+      "cost": 0.02936898181818182,
+      "llm_calls": 3,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 30442,
+      "completion_tokens": 1293.8181818181818,
+      "total_tokens": 31735.818181818184,
+      "cache_read_input_tokens": 24863,
+      "cache_creation_input_tokens": 5573
+    },
+    "engineer_5": {
+      "tool_use_id": "toolu_01YQBBv9ugwU9UwqbtBGg3LR",
+      "description": "Implement Table.summary",
+      "cost": 0.029372809090909092,
+      "llm_calls": 4,
+      "unpriced_calls": 0,
+      "output_tokens_allocated": true,
+      "prompt_tokens": 38515,
+      "completion_tokens": 1447.090909090909,
+      "total_tokens": 39962.09090909091,
+      "cache_read_input_tokens": 33909,
+      "cache_creation_input_tokens": 4598
+    }
+  },
+  "other": null,
+  "voter": null
+}

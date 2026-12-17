@@ -1,0 +1,171 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..9dbd14f 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -246,6 +246,27 @@ class Table:
+ 
+         return list(iter(self))
+ 
++    def select(self, fields: list[str], cond: Optional[QueryLike] = None) -> list[dict]:
++        """
++        Project documents onto the given fields.
++
++        Field names are dotted paths into nested documents. Fields missing
++        from a document are omitted from its result.
++
++        :param fields: the (dotted) field names to return
++        :param cond: optional condition; only matching documents are used
++        :returns: one dict per document, ordered by ascending ``doc_id``
++        """
++        results = []
++        for doc_id, doc in sorted(self._read_table().items(),
++                                  key=lambda item: int(item[0])):
++            if cond is not None and not cond(doc):
++                continue
++            flat = flatten(doc)
++            results.append({f: flat[f] for f in fields if f in flat})
++
++        return results
++
+     def search(self, cond: QueryLike) -> list[Document]:
+         """
+         Search for all documents matching a 'where' cond.
+@@ -715,12 +736,63 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
+-    def clear_cache(self) -> None:
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
+         """
+-        Clear the query cache.
++        Get the unique values of a field across documents.
++
++        :param field: the (dotted) path of the field, e.g. ``'address.city'``
++        :param cond: optionally only consider documents matching this query
++        :returns: list of unique values, in order of first occurrence when
++                  visiting documents in ascending ``doc_id`` order
+         """
+ 
+-        self._query_cache.clear()
++        table = self._read_table()
++        seen = set()
++        values: list = []
++
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++
++            if cond is not None and not cond(doc):
++                continue
++
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++
++            value = flat[field]
++            try:
++                hash(value)
++                key = (False, value)
++            except TypeError:
++                # Tag frozen keys so that e.g. ``[1]`` and ``(1,)`` stay apart
++                key = (True, freeze(value))
++
++            if key not in seen:
++                seen.add(key)
++                values.append(value)
++
++        return values
++
++    def summary(self) -> dict:
++        """
++        Summarize the table: document count and per-field statistics.
++
++        :returns: ``{'count': n, 'fields': {name: {'present': p,
++                  'distinct': d}}}`` with field names sorted alphabetically
++        """
++        names = set()
++        for doc in self._read_table().values():
++            names.update(flatten(doc))
++
++        fields = {}
++        for name in sorted(names):
++            fields[name] = {
++                'present': sum(1 for r in self.select([name]) if name in r),
++                'distinct': len(self.distinct(name)),
++            }
++
++        return {'count': len(self._read_table()), 'fields': fields}
+ 
+     def __len__(self):
+         """
+@@ -741,6 +813,13 @@ class Table:
+             # Convert documents to the document class
+             yield self.document_class(doc, self.document_id_class(doc_id))
+ 
++    def clear_cache(self) -> None:
++        """
++        Clear the query cache.
++        """
++
++        self._query_cache.clear()
++
+     def _get_next_id(self):
+         """
+         Return the ID for a newly inserted document.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..ef4492a 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,26 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict, joining the keys along
++    the path with ``sep``. Non-mapping values (including lists) and empty
++    mappings are kept as leaf values. The input is not modified.
++
++    >>> flatten({'a': {'b': 1}, 'c': 2})
++    {'a.b': 1, 'c': 2}
++    """
++    result: dict = {}
++
++    def _walk(value: Mapping, prefix: str) -> None:
++        for key, item in value.items():
++            path = prefix + sep + str(key) if prefix is not None else str(key)
++            if isinstance(item, Mapping) and len(item) > 0:
++                _walk(item, path)
++            else:
++                result[path] = item
++
++    _walk(doc, None)  # type: ignore[arg-type]
++    return result

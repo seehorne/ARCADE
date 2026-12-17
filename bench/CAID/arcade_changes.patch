@@ -1,0 +1,68 @@
+diff --git a/core/utils.py b/core/utils.py
+index 9ae050f..3acde9e 100644
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -10,7 +10,7 @@ from datetime import datetime
+ 
+ import yaml
+ from pydantic import SecretStr
+-from tasks import Commit0Task, Commit0Config, PaperbenchTask, PaperbenchConfig
++from tasks import Commit0Task, Commit0Config, PaperbenchTask, PaperbenchConfig, ArcadeTask, ArcadeConfig
+ from config import AnalysisResult, PaperInfo, TaskNode, SubAgentTask, DelegationPlan
+ from rich.console import Console
+ from rich.panel import Panel
+@@ -1135,8 +1135,15 @@ def build_task_module(task, **kwargs):
+             "output_dir": "output_dir",
+         })
+         return PaperbenchTask(PaperbenchConfig(**init))
++    elif task == "arcade":
++        init = filter_kwargs(kwargs, {
++            "arcade_bench_dir": "arcade_bench_dir",
++            "taskset": "taskset",
++            "server_image": "server_image",
++        })
++        return ArcadeTask(ArcadeConfig(**init))
+     else:
+-        raise ValueError(f"Unknown task: {task}. Available: commit0, paperbench")
++        raise ValueError(f"Unknown task: {task}. Available: commit0, paperbench, arcade")
+ 
+ 
+ def build_output_dir(task, model_name, workflow_config, multi_agent=True, **kwargs):
+@@ -1163,6 +1170,9 @@ def build_output_dir(task, model_name, workflow_config, multi_agent=True, **kwar
+         code_dev_str = "true" if kwargs.get("code_dev", True) else "false"
+         params += f"_codedev={code_dev_str}"
+         return str(Path("outputs") / "paperbench" / model_short / paper_id / mode / params)
++    elif task == "arcade":
++        taskset = kwargs.get("taskset", "tinydb_diamond")
++        return str(Path("outputs") / "arcade" / model_short / taskset / mode / params)
+     else:
+         return str(Path("outputs") / task / model_short / mode / params)
+ 
+diff --git a/run_infer.py b/run_infer.py
+index 8504dd3..ad7d906 100644
+--- a/run_infer.py
++++ b/run_infer.py
+@@ -100,6 +100,7 @@ async def run_workflow_inner(task, workflow_config, task_module, multi_agent=Tru
+             host_port=None,
+             platform=detect_platform(),
+             detach_logs=False,
++            forward_env=["DEBUG", "LANG"],
+         )
+ 
+     os.chdir(original_cwd)
+diff --git a/tasks/__init__.py b/tasks/__init__.py
+index ebf6856..63d6512 100644
+--- a/tasks/__init__.py
++++ b/tasks/__init__.py
+@@ -1,9 +1,11 @@
+ from .base import TaskModule
+ from .commit0 import Commit0Task, Commit0Config
+ from .paperbench import PaperbenchTask, PaperbenchConfig
++from .arcade import ArcadeTask, ArcadeConfig
+ 
+ __all__ = [
+     "TaskModule",
+     "Commit0Task", "Commit0Config",
+     "PaperbenchTask", "PaperbenchConfig",
++    "ArcadeTask", "ArcadeConfig",
+ ]

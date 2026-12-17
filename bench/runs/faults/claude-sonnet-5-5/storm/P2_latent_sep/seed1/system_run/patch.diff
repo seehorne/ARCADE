@@ -1,0 +1,233 @@
+# Multi-Agent Patch Summary
+# Base commit: edff96aeb2616402e9489d46e90a592c05565621
+#
+# Agent Contributions:
+#
+# ======================================================================
+
+diff --git a/tests/test_tables.py b/tests/test_tables.py
+index a94005e..f6fe39a 100644
+--- a/tests/test_tables.py
++++ b/tests/test_tables.py
+@@ -197,3 +197,46 @@ def test_persist_empty_does_not_wipe_existing_data(tmpdir):
+     assert len(table) == 1
+     assert table.all() == [{'a': 1}]
+     db.close()
++
++
++# engineer_1: tests for Table.distinct
++def test_distinct():
++    from tinydb import TinyDB
++    from tinydb.storages import MemoryStorage
++
++    table = TinyDB(storage=MemoryStorage).table('distinct')
++    table.insert_multiple([
++        {'a': 1, 'addr': {'city': 'X'}},
++        {'a': 2, 'addr': {'city': 'Y'}},
++        {'a': 1, 'addr': {'city': 'X'}},
++        {'b': 5},
++        {'a': None},
++        {'a': None},
++        {'a': 0},
++        {'a': [1, 2]},
++        {'a': (1, 2)},
++        {'a': [1, 2]},
++        {'a': {}},
++        {'a': {}},
++        {'a': {'k': [[1], [1]]}},
++    ])
++
++    result = table.distinct('a')
++    assert result == [1, 2, None, 0, [1, 2], (1, 2), {}]
++    assert type(result[4]) is list and type(result[5]) is tuple
++    assert table.distinct('addr.city') == ['X', 'Y']
++    assert table.distinct('a.k') == [[[1], [1]]]
++    assert table.distinct('missing') == []
++
++
++def test_distinct_order_and_cond():
++    from tinydb import TinyDB
++    from tinydb.storages import MemoryStorage
++
++    table = TinyDB(storage=MemoryStorage).table('distinct_cond')
++    table.insert_multiple([{'a': 'z', 'n': 1}, {'a': 'y', 'n': 2},
++                           {'a': 'z', 'n': 3}, {'a': 'x', 'n': 4}])
++
++    assert table.distinct('a') == ['z', 'y', 'x']
++    assert table.distinct('a', where('n') > 1) == ['y', 'z', 'x']
++    assert table.distinct('a', where('n') > 100) == []
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..0a2a3ce 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -14,7 +14,8 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++# engineer_2: import flatten helper used by Table.select
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -715,6 +716,90 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    # engineer_1: unique values of a (dotted) field, in first-occurrence order
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field across documents.
++
++        Documents are visited in ascending ``doc_id`` order and values are
++        returned in order of first occurrence. Documents that don't have the
++        field are skipped.
++
++        :param field: the field name, dotted for nested documents
++                      (e.g. ``'address.city'``)
++        :param cond: only consider documents matching this query
++                     (all documents if ``None``)
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        values: list = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++
++            value = flat[field]
++            if not any(value == seen for seen in values):
++                values.append(value)
++
++        return values
++
++    # engineer_2: project selected (dotted) fields from matching documents
++    def select(
++        self,
++        fields: list[str],
++        cond: Optional[QueryLike] = None
++    ) -> list[dict]:
++        """
++        Select fields from all documents, or only those matching a condition.
++
++        Field names are dotted paths into nested documents, e.g.
++        ``'address.city'``. Fields missing from a document are omitted from
++        its result. Results are ordered by ascending document ID and their
++        keys follow the order of ``fields``.
++
++        :param fields: the field names to select
++        :param cond: an optional condition the documents must match
++        :returns: one dict per (matching) document
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        results = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            results.append({f: flat[f] for f in fields if f in flat})
++
++        return results
++
++    # engineer_2: per-field presence and distinct-value summary of the table
++    def summary(self) -> dict:
++        """
++        Summarize the table: the number of documents and, for every (dotted)
++        field found in any document, in how many documents it is present and
++        how many distinct values it has.
++
++        :returns: ``{'count': n, 'fields': {name: {'present': p,
++                  'distinct': d}, ...}}`` with field names sorted
++                  alphabetically
++        """
++
++        docs = self.all()
++
++        names = set()
++        for doc in docs:
++            names.update(flatten(doc))
++
++        fields = {}
++        for name in sorted(names):
++            fields[name] = {
++                'present': sum(1 for row in self.select([name]) if row),
++                'distinct': len(self.distinct(name)),
++            }
++
++        return {'count': len(docs), 'fields': fields}
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..2a1d40a 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,47 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++# engineer_1: flatten nested mappings into a single-level dict with joined keys
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep``. Non-mapping values (including
++    lists and tuples) and empty mappings are kept as leaf values. The input is
++    not modified.
++
++    >>> flatten({'a': {'b': 1}, 'c': 2})
++    {'a.b': 1, 'c': 2}
++    """
++    result = {}
++
++    def _walk(mapping: Mapping, prefix: str):
++        for key, value in mapping.items():
++            path = prefix + str(key)
++            if isinstance(value, Mapping) and value:
++                _walk(value, path + sep)
++            else:
++                result[path] = value
++
++    _walk(doc, '')
++
++    return result
++
++def flatten(doc: abc.Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single dict with dotted keys.
++    """
++    out: dict = {}
++
++    def _walk(prefix: str, value: abc.Mapping) -> None:
++        for k, v in value.items():
++            key = f'{prefix}.{k}' if prefix else str(k)
++            if isinstance(v, abc.Mapping) and v:
++                _walk(key, v)
++            else:
++                out[key] = v
++
++    _walk('', doc)
++    return out

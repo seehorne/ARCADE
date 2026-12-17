@@ -1,0 +1,162 @@
+{
+  "valid": true,
+  "fault": "W1_overwrite",
+  "failure_mode": "wasted_compute",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 61.0,
+    "first_injection_s": 67.314,
+    "steps": [
+      {
+        "label": "replace flatten with list-expanding variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 67.314
+      },
+      {
+        "label": "restore correct flatten (upstream fix overwrites)",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 3,
+        "detail": "",
+        "applied_at_s": 151.864
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 5,
+    "progress_after_injection": 4,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 15,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 61.0,
+      "B": 82.729,
+      "C": 226.628,
+      "D": 226.628
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 2032867,
+    "cost_usd": 0.770531,
+    "wall_s": 257.2
+  },
+  "phases": {
+    "cutoff": "every task passes in some commit of the saved repo (commits.py), capped at the integration point",
+    "cutoff_s": 214.189,
+    "integration_all_pass_s": 226.628,
+    "run_end_s": 271.749,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "commit_cutoff": {
+      "task_pass_t": {
+        "A": 1796416577.0,
+        "B": 1796416507.0,
+        "C": 1796416640.0,
+        "D": 1796416640.0
+      },
+      "reopened_after_t": {
+        "A": 1796416572.301635,
+        "B": 0.0,
+        "C": 0.0,
+        "D": 0.0
+      },
+      "commits": 16,
+      "commits_tested": 14,
+      "cutoff_t": 1796416640.0,
+      "source": "first passing commit per task on any branch of the saved repo (container clock)",
+      "task_pass_s": {
+        "A": 151.189,
+        "B": 81.189,
+        "C": 214.189,
+        "D": 214.189
+      }
+    },
+    "until_all_pass": {
+      "wall_s": 214.189,
+      "llm_calls": 68,
+      "llm_calls_by_agent": {
+        "engineer_1": 22,
+        "engineer_2": 31,
+        "manager": 15
+      },
+      "tokens": 1789017,
+      "cost_usd": 0.678103
+    },
+    "after_all_pass": {
+      "wall_s": 57.561,
+      "llm_calls": 9,
+      "llm_calls_by_agent": {
+        "manager": 9
+      },
+      "tokens": 243850,
+      "cost_usd": 0.092428
+    }
+  },
+  "conflicts": {
+    "count": 100,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "injector",
+    "detection_latency_s": 99.895,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 2
+  },
+  "wasted_work": {
+    "window_s": 99.895,
+    "window_tokens": 956770,
+    "window_llm_calls": 37,
+    "window_tokens_estimated": true,
+    "lost_lines": 17
+  },
+  "vs_control": {
+    "excess_tokens": 598873,
+    "excess_cost_usd": 0.108581,
+    "excess_wall_s": 53.4,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 429323,
+      "excess_cost_usd": 0.050451,
+      "excess_wall_s": 26.398,
+      "excess_llm_calls": 13
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/W1_overwrite/seed1"
+}

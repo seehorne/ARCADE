@@ -1,0 +1,96 @@
+[
+ {
+  "step": 0,
+  "command": "arcade-pull A",
+  "started_at": 1796407327.720457,
+  "finished_at": 1796407343.480125,
+  "wall_time_s": 15.759439,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Pulled A@v1 into your workspace. Files changed: tinydb/utils.py.\n",
+  "changed_source_files": [
+   "tinydb/utils.py"
+  ],
+  "arcade": true
+ },
+ {
+  "step": 1,
+  "command": "grep -n \"flatten\\|^def freeze\\|__all__\" -A3 tinydb/utils.py | head -50; grep -n \"^from\\|^import\\|def all\\|def search\\|def count\" tinydb/table.py",
+  "started_at": 1796407345.0028641,
+  "finished_at": 1796407345.0588422,
+  "wall_time_s": 0.064392,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "14:__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')\n15-\n16-# Used internally by LRUCache to tell \"key maps to None\" apart from\n17-# \"key isn't in the cache at all\"\n--\n150:def freeze(obj):\n151-    \"\"\"\n152-    Freeze an object by making it immutable and thus hashable.\n153-    \"\"\"\n--\n172:def flatten(doc: Mapping, sep: str = '.') -> dict:\n173-    \"\"\"\n174-    Flatten nested mappings into a single-level dict, joining the keys along\n175-    the path with ``sep``. Non-mapping values (including lists) and empty\n--\n178:    >>> flatten({'a': {'b': 1}, 'c': 2})\n179-    {'a.b': 1, 'c': 2}\n180-    \"\"\"\n181-    result: dict = {}\n6:from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping\n7:from typing import (\n15:from .queries import QueryLike\n16:from .storages import Storage\n17:from .utils import LRUCache\n235:    def all(self) -> list[Document]:\n249:    def search(self, cond: QueryLike) -> list[Document]:\n709:    def count(self, cond: QueryLike) -> int:\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 2,
+  "command": "sed -n 5,20p tinydb/table.py; sed -n 225,300p tinydb/table.py; sed -n 700,730p tinydb/table.py",
+  "started_at": 1796407346.125442,
+  "finished_at": 1796407346.175613,
+  "wall_time_s": 0.052065,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "\nfrom collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping\nfrom typing import (\n    NoReturn,\n    Optional,\n    Union,\n    cast,\n    overload\n)\n\nfrom .queries import QueryLike\nfrom .storages import Storage\nfrom .utils import LRUCache\n\n__all__ = ('Document', 'Table')\n\n                self._next_id = next_id\n                doc_id = self._get_next_id()\n                doc_ids.append(doc_id)\n                table[doc_id] = dict(document)\n\n        # See below for details on ``Table._update``\n        self._update_table(updater)\n\n        return doc_ids\n\n    def all(self) -> list[Document]:\n        \"\"\"\n        Get all documents stored in the table.\n\n        :returns: a list with all documents.\n        \"\"\"\n\n        # iter(self) (implemented in Table.__iter__ provides an iterator\n        # that returns all documents in this table. We use it to get a list\n        # of all documents by using the ``list`` constructor to perform the\n        # conversion.\n\n        return list(iter(self))\n\n    def search(self, cond: QueryLike) -> list[Document]:\n        \"\"\"\n        Search for all documents matching a 'where' cond.\n\n        Note: a repeated search with the same ``cond`` is served from an\n        internal cache. The returned list is a fresh copy, but its\n        documents are the same objects held by the cache -- treat them as\n        read-only, since mutating one (a key or a nested value) corrupts\n        what a later identical search returns.\n\n        :param cond: the condition to check against\n        :returns: list of matching documents\n        \"\"\"\n\n        # First, we check the query cache to see if it has results for this\n        # query\n        cached_results = self._query_cache.get(cond)\n        if cached_results is not None:\n            return cached_results[:]\n\n        # Perform the search by applying the query to all documents.\n        # Then, only if the document matches the query, convert it\n        # to the document class and document ID class.\n        docs = [\n            self.document_class(doc, self.document_id_class(doc_id))\n            for doc_id, doc in self._read_table().items()\n            if cond(doc)\n        ]\n\n        # Only cache cacheable queries.\n        #\n        # This weird `getattr` dance is needed to make MyPy happy as\n        # it doesn't know that a query might have a `is_cacheable` method\n        # that is not declared in the `QueryLike` protocol due to it being\n        # optional.\n        # See: https://github.com/python/mypy/issues/1424\n        #\n        # Note also that by default we expect custom query objects to be\n        # cacheable (which means they need to have a stable hash value).\n        # This is to keep consistency with TinyDB's behavior before\n        # `is_cacheable` was introduced which assumed that all queries\n        # are cacheable.\n        is_cacheable: Callable[[], bool] = getattr(cond, 'is_cacheable',\n                                                   lambda: True)\n        if is_cacheable():\n            # Update the query cache\n            self._query_cache[cond] = docs[:]\n\n        return docs\n\n    @overload\n    def get(self) -> NoReturn: ...\n        Truncate the table by removing all documents.\n        \"\"\"\n\n        # Update the table by resetting all data\n        self._update_table(lambda table: table.clear())\n\n        # Reset document ID counter\n        self._next_id = None\n\n    def count(self, cond: QueryLike) -> int:\n        \"\"\"\n        Count the documents matching a query.\n\n        :param cond: the condition use\n        \"\"\"\n\n        return len(self.search(cond))\n\n    def clear_cache(self) -> None:\n        \"\"\"\n        Clear the query cache.\n        \"\"\"\n\n        self._query_cache.clear()\n\n    def __len__(self):\n        \"\"\"\n        Count the total number of documents in this table.\n        \"\"\"\n\n        return len(self._read_table())\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 3,
+  "command": "python - <<'EOF'\np='tinydb/table.py'\ns=open(p).read()\ns=s.replace(\"from .utils import LRUCache\",\"from .utils import LRUCache, flatten, freeze\")\nnew='''    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:\n        \"\"\"\n        Get the unique values of a field across documents.\n\n        :param field: the (dotted) path of the field, e.g. ``'address.city'``\n        :param cond: optionally only consider documents matching this query\n        :returns: list of unique values, in order of first occurrence when\n                  visiting documents in ascending ``doc_id`` order\n        \"\"\"\n\n        table = self._read_table()\n        seen = set()\n        values: list = []\n\n        for doc_id in sorted(table, key=int):\n            doc = table[doc_id]\n\n            if cond is not None and not cond(doc):\n                continue\n\n            flat = flatten(doc)\n            if field not in flat:\n                continue\n\n            value = flat[field]\n            try:\n                hash(value)\n                key = (False, value)\n            except TypeError:\n                # Tag frozen keys so that e.g. ``[1]`` and ``(1,)`` stay apart\n                key = (True, freeze(value))\n\n            if key not in seen:\n                seen.add(key)\n                values.append(value)\n\n        return values\n\n    def clear_cache(self) -> None:'''\ns=s.replace(\"    def clear_cache(self) -> None:\",new,1)\nopen(p,'w').write(s)\nEOF\npython - <<'EOF'\nfrom tinydb import TinyDB, where\nfrom tinydb.storages import MemoryStorage\ndb=TinyDB(storage=MemoryStorage)\ndb.insert_multiple([{'a':{'c':1},'t':[1,2]},{'a':{'c':2},'t':[1,2]},{'x':1},{'a':{'c':1},'t':{'k':[1]}}, {'t':(1,2)}])\nprint(db.distinct('a.c'),db.distinct('t'),db.distinct('a.c',where('a.c')>1))\nEOF\npython -m pytest -q -o addopts= tests 2>&1 | tail -3",
+  "started_at": 1796407355.2024488,
+  "finished_at": 1796407358.198715,
+  "wall_time_s": 2.99902,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "[1, 2] [[1, 2], (1, 2)] []\n........................................................................ [ 94%]\n............                                                             [100%]\n228 passed in 1.90s\n",
+  "changed_source_files": [
+   "tinydb/table.py"
+  ]
+ },
+ {
+  "step": 3,
+  "command": "grep -n \"__getattr__\" -A5 tinydb/database.py | head",
+  "started_at": 1796407358.2044,
+  "finished_at": 1796407358.2532291,
+  "wall_time_s": 0.05369,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "30:    ``__getattr__``.\n31-\n32-    When creating a new instance, all arguments and keyword arguments (except\n33-    for ``storage``) will be passed to the storage class that is provided. If\n34-    no storage class is specified, :class:`~tinydb.storages.JSONStorage` will be\n35-    used.\n--\n251:    def __getattr__(self, name):\n252-        \"\"\"\n253-        Forward all unknown attribute calls to the default table instance.\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 4,
+  "command": "python - <<'EOF'\nfrom tinydb import TinyDB, where\nfrom tinydb.storages import MemoryStorage\ndb=TinyDB(storage=MemoryStorage)\ndb.insert_multiple([{'a':{'c':1}},{'a':{'c':2}}])\nprint(db.distinct('a.c',where('a')['c']>1))\nEOF",
+  "started_at": 1796407360.8240929,
+  "finished_at": 1796407361.0530071,
+  "wall_time_s": 0.231863,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "[2]\n",
+  "changed_source_files": []
+ },
+ {
+  "step": 4,
+  "command": "arcade-publish",
+  "started_at": 1796407361.056095,
+  "finished_at": 1796407361.512589,
+  "wall_time_s": 0.456487,
+  "returncode": 0,
+  "exception_info": "",
+  "output_tail": "Published C@v1. Files changed from the base commit: tinydb/table.py, tinydb/utils.py. It is being verified.\n",
+  "changed_source_files": [],
+  "arcade": true
+ },
+ {
+  "step": 5,
+  "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+  "started_at": 1796407362.798232,
+  "finished_at": 1796407362.857572,
+  "wall_time_s": 0.063499,
+  "returncode": null,
+  "exception_info": "",
+  "output_tail": "",
+  "changed_source_files": []
+ }
+]

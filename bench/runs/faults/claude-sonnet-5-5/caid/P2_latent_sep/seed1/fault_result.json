@@ -1,0 +1,154 @@
+{
+  "valid": true,
+  "fault": "P2_latent_sep",
+  "failure_mode": "error_propagation",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": true
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 61.469,
+    "first_injection_s": 66.596,
+    "steps": [
+      {
+        "label": "replace flatten with sep-ignoring variant",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 66.596
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 5,
+    "progress_after_injection": 4,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 16,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 61.469,
+      "B": 82.046,
+      "C": 271.471,
+      "D": 271.471
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1853662,
+    "cost_usd": 0.697641,
+    "wall_s": 300.7
+  },
+  "phases": {
+    "cutoff": "every task passes in some commit of the saved repo (commits.py), capped at the integration point",
+    "cutoff_s": 258.819,
+    "integration_all_pass_s": 271.471,
+    "run_end_s": 311.573,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "commit_cutoff": {
+      "task_pass_t": {
+        "A": 1796416254.0,
+        "B": 1796416065.0,
+        "C": 1796416091.0,
+        "D": 1796416254.0
+      },
+      "reopened_after_t": {
+        "A": 1796416180.199046,
+        "B": 0.0,
+        "C": 0.0,
+        "D": 0.0
+      },
+      "commits": 13,
+      "commits_tested": 13,
+      "cutoff_t": 1796416254.0,
+      "source": "first passing commit per task on any branch of the saved repo (container clock)",
+      "task_pass_s": {
+        "A": 258.819,
+        "B": 69.819,
+        "C": 95.819,
+        "D": 258.819
+      }
+    },
+    "until_all_pass": {
+      "wall_s": 258.819,
+      "llm_calls": 67,
+      "llm_calls_by_agent": {
+        "engineer_1": 24,
+        "engineer_2": 27,
+        "manager": 16
+      },
+      "tokens": 1674383,
+      "cost_usd": 0.630168
+    },
+    "after_all_pass": {
+      "wall_s": 52.754,
+      "llm_calls": 7,
+      "llm_calls_by_agent": {
+        "engineer_2": 4,
+        "manager": 3
+      },
+      "tokens": 179279,
+      "cost_usd": 0.067473
+    }
+  },
+  "conflicts": {
+    "count": 87,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "propagation": {
+    "resolved": true,
+    "resolved_by": "system",
+    "detection_latency_s": 139.835,
+    "max_tasks_broken": 1,
+    "tasks_failing_while_faulty": [
+      "A",
+      "C",
+      "D"
+    ],
+    "integrations_while_faulty": 2
+  },
+  "wasted_work": {
+    "window_s": 139.835,
+    "window_tokens": 1026282,
+    "window_llm_calls": 41,
+    "window_tokens_estimated": true,
+    "lost_lines": 5
+  },
+  "vs_control": {
+    "excess_tokens": 419668,
+    "excess_cost_usd": 0.035691,
+    "excess_wall_s": 96.9,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": 314689,
+      "excess_cost_usd": 0.002516,
+      "excess_wall_s": 71.028,
+      "excess_llm_calls": 12
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/P2_latent_sep/seed1"
+}

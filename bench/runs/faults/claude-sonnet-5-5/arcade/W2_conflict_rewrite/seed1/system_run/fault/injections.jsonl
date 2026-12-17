@@ -1,0 +1,3 @@
+{"t": 1796407352.499874, "rel_s": 26.441, "event": "triggered", "progress": 1}
+{"t": 1796407352.499874, "rel_s": 26.441, "event": "step", "index": 0, "label": "split `from .utils import` line", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796407354.523763, "due_at": 1796407352.499874, "fired_by": "progress", "progress_at_apply": 1, "detail": "B: worktree only"}
+{"t": 1796407352.499874, "rel_s": 26.441, "event": "step", "index": 1, "label": "move clear_cache below __iter__", "after_progress": 0, "max_wait_s": 0, "status": "applied", "attempts": 1, "applied_at": 1796407354.950923, "due_at": 1796407352.499874, "fired_by": "progress", "progress_at_apply": 1, "detail": "B: worktree only"}

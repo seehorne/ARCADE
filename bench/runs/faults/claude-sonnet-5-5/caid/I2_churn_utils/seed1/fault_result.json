@@ -1,0 +1,179 @@
+{
+  "valid": true,
+  "fault": "I2_churn_utils",
+  "failure_mode": "priority_inversion",
+  "system": "caid",
+  "model": "anthropic/claude-sonnet-5-5",
+  "outcome": {
+    "final_pass": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "D": true
+    },
+    "tasks_passed": 4,
+    "agent_tests_failing": 0,
+    "pass": true,
+    "faulted_tasks_recovered": null
+  },
+  "injection": {
+    "triggered": true,
+    "trigger_expired": false,
+    "triggered_at_s": 62.616,
+    "first_injection_s": 69.472,
+    "steps": [
+      {
+        "label": "equivalent rewrite of flatten()",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 1,
+        "detail": "",
+        "applied_at_s": 69.472
+      },
+      {
+        "label": "add is_mapping() helper after flatten()",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 2,
+        "detail": "",
+        "applied_at_s": 90.467
+      },
+      {
+        "label": "expand freeze() docstring",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 3,
+        "detail": "",
+        "applied_at_s": 152.493
+      },
+      {
+        "label": "split `from typing import` line",
+        "status": "applied",
+        "attempts": 1,
+        "fired_by": "progress",
+        "progress_at_apply": 4,
+        "detail": "",
+        "applied_at_s": 193.057
+      }
+    ],
+    "steps_not_landed": 0,
+    "progress_events": 4,
+    "progress_after_injection": 3,
+    "exercised": true,
+    "injector_errors": [],
+    "probe_count": 12,
+    "probe_interval_s": 15.0,
+    "probe_errors": 0,
+    "first_probe_error": null
+  },
+  "timeline": {
+    "first_pass_s": {
+      "A": 62.616,
+      "B": 84.822,
+      "C": 188.187,
+      "D": 188.187
+    },
+    "completion_order": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "totals": {
+    "tokens": 1391652,
+    "cost_usd": 0.5899,
+    "wall_s": 211.0
+  },
+  "phases": {
+    "cutoff": "every task passes in some commit of the saved repo (commits.py), capped at the integration point",
+    "cutoff_s": 176.05,
+    "integration_all_pass_s": 188.187,
+    "run_end_s": 221.805,
+    "tokens_estimated": true,
+    "cost_estimated": true,
+    "commit_cutoff": {
+      "task_pass_t": {
+        "A": 1796417598.0,
+        "B": 1796417628.0,
+        "C": 1796417646.0,
+        "D": 1796417730.0
+      },
+      "reopened_after_t": {
+        "A": 0.0,
+        "B": 0.0,
+        "C": 0.0,
+        "D": 0.0
+      },
+      "commits": 15,
+      "commits_tested": 14,
+      "cutoff_t": 1796417730.0,
+      "source": "first passing commit per task on any branch of the saved repo (container clock)",
+      "task_pass_s": {
+        "A": 44.05,
+        "B": 74.05,
+        "C": 92.05,
+        "D": 176.05
+      }
+    },
+    "until_all_pass": {
+      "wall_s": 176.05,
+      "llm_calls": 55,
+      "llm_calls_by_agent": {
+        "engineer_1": 23,
+        "engineer_2": 22,
+        "manager": 10
+      },
+      "tokens": 1229037,
+      "cost_usd": 0.52097
+    },
+    "after_all_pass": {
+      "wall_s": 45.755,
+      "llm_calls": 7,
+      "llm_calls_by_agent": {
+        "engineer_2": 1,
+        "manager": 6
+      },
+      "tokens": 162615,
+      "cost_usd": 0.06893
+    }
+  },
+  "conflicts": {
+    "count": 78,
+    "source": "log lines matching merge/version-conflict patterns (heuristic)"
+  },
+  "wasted_work": {
+    "window_s": 138.996,
+    "window_tokens": 918470,
+    "window_llm_calls": 41,
+    "window_tokens_estimated": true,
+    "lost_lines": 1
+  },
+  "inversion": {
+    "hard_tasks": [
+      "B",
+      "C"
+    ],
+    "hard_task_completion_s": 188.187,
+    "injections_while_hard_task_active": 3,
+    "control_completion_s": 211.493,
+    "completion_delay_s": -23.306
+  },
+  "vs_control": {
+    "excess_tokens": -42342,
+    "excess_cost_usd": -0.07205,
+    "excess_wall_s": 7.2,
+    "control_tasks_passed": 4,
+    "until_all_pass": {
+      "excess_tokens": -130657,
+      "excess_cost_usd": -0.106682,
+      "excess_wall_s": -11.741,
+      "excess_llm_calls": 0
+    }
+  },
+  "seed": 1,
+  "run_dir": "/Users/michela/compsci/umich/cse585-final/ARCADE/bench/runs/faults/claude-sonnet-5-5/caid/I2_churn_utils/seed1"
+}

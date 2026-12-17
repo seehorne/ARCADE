@@ -1,0 +1,383 @@
+# Multi-Agent Patch Summary
+# Base commit: edff96aeb2616402e9489d46e90a592c05565621
+#
+# Agent Contributions:
+#   - engineer_1 (round 1): task-A-flatten
+#     File: tinydb/utils.py
+#     Modified: tinydb/utils.py
+#     Commit: 1743eb2a
+#   - engineer_2 (round 1): task-B-select
+#     File: tinydb/table.py
+#     Modified: tinydb/table.py
+#     Commit: 2d3671e2
+#   - engineer_1 (round 2): task-C-distinct
+#     File: tinydb/table.py
+#     Modified: tinydb/table.py
+#     Commit: 48642f0d
+#   - engineer_2 (round 2): task-D-summary
+#     File: tinydb/table.py
+#     Modified: tinydb/table.py
+#     Commit: f4c4c795
+#   - engineer_1 (round 3): task-C-distinct
+#     File: tinydb/table.py
+#     Modified: tests/test_queries.py, tests/test_tables.py, tinydb/queries.py, tinydb/table.py, uv.lock
+#     Commit: aae324b1
+#   - engineer_1 (round 4): task-C-distinct
+#     File: tinydb/table.py
+#     Modified: tests/test_queries.py, tests/test_tables.py, tinydb/queries.py, tinydb/table.py, uv.lock
+#     Commit: aae324b1
+#   - engineer_1 (round 5): task-C-distinct
+#     File: tinydb/table.py
+#     Modified: tests/test_queries.py, tests/test_tables.py, tinydb/queries.py, tinydb/table.py, uv.lock
+#     Commit: aae324b1
+#   - engineer_2 (round 3): fix-task-A-flatten
+#     File: tinydb/utils.py
+#     Modified: tests/test_tables.py, tests/test_utils.py, tinydb/utils.py
+#     Commit: d30b8833
+#   - engineer_2 (round 4): task-C-distinct
+#     File: tinydb/table.py
+#     Modified: tests/test_tables.py, tinydb/table.py
+#     Commit: 7acf7720
+#
+# ======================================================================
+
+diff --git a/tests/test_tables.py b/tests/test_tables.py
+index a94005e..c3d6bc1 100644
+--- a/tests/test_tables.py
++++ b/tests/test_tables.py
+@@ -2,7 +2,8 @@ import re
+ 
+ import pytest
+ 
+-from tinydb import where
++from tinydb import TinyDB, where
++from tinydb.storages import MemoryStorage
+ 
+ 
+ def test_next_id(db):
+@@ -197,3 +198,94 @@ def test_persist_empty_does_not_wipe_existing_data(tmpdir):
+     assert len(table) == 1
+     assert table.all() == [{'a': 1}]
+     db.close()
++
++
++def test_select_keeps_lists_whole(db):
++    table = db.table('select_summary')
++    table.insert({'tags': ['a', 'b'], 'addr': {'city': 'X'}})
++    table.insert({'tags': ['a', 'b'], 'addr': {}})
++    table.insert({'other': None})
++
++    assert table.select(['tags', 'addr.city']) == [
++        {'tags': ['a', 'b'], 'addr.city': 'X'},
++        {'tags': ['a', 'b']},
++        {},
++    ]
++    assert list(table.select(['tags'])[0]) == ['tags']
++
++
++def test_distinct_basic_order_and_missing(db):
++    table = db.table('distinct_basic')
++    table.insert({'c': 'b'})
++    table.insert({'x': 1})
++    table.insert({'c': 'a'})
++    table.insert({'c': 'b'})
++    table.insert({'c': None})
++    table.insert({'c': None})
++
++    assert table.distinct('c') == ['b', 'a', None]
++    assert table.distinct('missing') == []
++
++
++def test_distinct_cond_and_nested_field(db):
++    table = db.table('distinct_nested')
++    table.insert({'n': 1, 'addr': {'city': 'X'}})
++    table.insert({'n': 2, 'addr': {'city': 'Y'}})
++    table.insert({'n': 3, 'addr': {'city': 'X'}})
++
++    assert table.distinct('addr.city') == ['X', 'Y']
++    assert table.distinct('addr.city', where('n') > 1) == ['Y', 'X']
++    assert table.distinct('addr.city', where('n') > 5) == []
++
++
++def test_distinct_unhashable_values(db):
++    table = db.table('distinct_unhashable')
++    table.insert({'v': [1, 2]})
++    table.insert({'v': [[1], {'a': [2]}]})
++    table.insert({'v': [1, 2]})
++    table.insert({'v': [1]})
++    table.insert({'v': [[1], {'a': [2]}]})
++    table.insert({'v': {}})
++    table.insert({'v': {}})
++
++    assert table.distinct('v') == [[1, 2], [[1], {'a': [2]}], [1], {}]
++
++
++def test_distinct_distinguishes_list_and_tuple():
++    table = TinyDB(storage=MemoryStorage).table('t')
++    table.insert({'v': [1]})
++    table.insert({'v': (1,)})
++    table.insert({'v': [1]})
++
++    assert table.distinct('v') == [[1], (1,)]
++
++
++def test_distinct_returns_copies(db):
++    table = db.table('distinct_copies')
++    table.insert({'v': [1, 2]})
++
++    table.search(where('v').exists())
++    table.distinct('v', where('v').exists())[0].append(3)
++
++    assert table.distinct('v', where('v').exists()) == [[1, 2]]
++    assert table.get(doc_id=1)['v'] == [1, 2]
++
++
++def test_summary(db):
++    table = db.table('summary')
++    assert table.summary() == {'count': 0, 'fields': {}}
++
++    table.insert({'tags': ['a'], 'addr': {'city': 'X'}, 'n': None})
++    table.insert({'tags': ['a'], 'addr': {'city': 'Y'}, 'e': {}})
++    table.insert({'tags': ['b'], 'n': None})
++
++    assert table.summary() == {
++        'count': 3,
++        'fields': {
++            'addr.city': {'present': 2, 'distinct': 2},
++            'e': {'present': 1, 'distinct': 1},
++            'n': {'present': 2, 'distinct': 1},
++            'tags': {'present': 3, 'distinct': 2},
++        },
++    }
++    assert list(table.summary()['fields']) == ['addr.city', 'e', 'n', 'tags']
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 1fe622e..cd12b72 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -1,6 +1,6 @@
+ import pytest
+ 
+-from tinydb.utils import LRUCache, freeze, FrozenDict
++from tinydb.utils import LRUCache, freeze, FrozenDict, flatten
+ 
+ 
+ def test_lru_cache():
+@@ -159,3 +159,36 @@ def test_freeze():
+ 
+     with pytest.raises(TypeError):
+         frozen[3].update({'a': 9})
++
++
++def test_flatten_nested_mappings():
++    assert flatten({'a': {'b': 1}, 'c': 2}) == {'a.b': 1, 'c': 2}
++    assert flatten({'a': {'b': {'c': 1}}}, sep='/') == {'a/b/c': 1}
++
++
++def test_flatten_keeps_sequences_as_leaves():
++    doc = {'a': [1, {'b': 2}], 't': (1, 2)}
++    assert flatten(doc) == {'a': [1, {'b': 2}], 't': (1, 2)}
++
++
++def test_flatten_empty_mapping_is_leaf():
++    assert flatten({'a': {}}) == {'a': {}}
++    assert flatten({}) == {}
++
++
++def test_flatten_non_string_keys():
++    assert flatten({1: {2: 'x'}}) == {'1.2': 'x'}
++
++
++def test_flatten_order_and_no_mutation():
++    doc = {'z': {'y': 1, 'x': 2}, 'a': 3}
++    snapshot = {'z': {'y': 1, 'x': 2}, 'a': 3}
++    assert list(flatten(doc)) == ['z.y', 'z.x', 'a']
++    assert doc == snapshot
++
++
++def test_flatten_cycle_raises():
++    doc = {'a': {}}
++    doc['a']['b'] = doc
++    with pytest.raises(ValueError):
++        flatten(doc)
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..23572a3 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -4,6 +4,7 @@ data in TinyDB.
+ """
+ 
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
++from copy import deepcopy
+ from typing import (
+     NoReturn,
+     Optional,
+@@ -14,7 +15,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten, freeze
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -715,6 +716,98 @@ class Table:
+ 
+         return len(self.search(cond))
+ 
++    def select(
++        self, fields: list[str], cond: Optional[QueryLike] = None
++    ) -> list[dict]:
++        """
++        Project documents onto a list of (dotted-path) fields.
++
++        Documents are returned in ascending ``doc_id`` order. Fields missing
++        from a document are omitted from its result dict.
++
++        :param fields: the field names, e.g. ``['name', 'address.city']``
++        :param cond: only select from documents matching this condition
++        :returns: one dict per document, keyed in the order of ``fields``
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        results = []
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            results.append(
++                {f: deepcopy(flat[f]) for f in fields if f in flat}
++            )
++
++        return results
++
++    def summary(self) -> dict:
++        """
++        Summarize the table: its document count and, per dotted field name,
++        how many documents contain the field and how many distinct values it
++        has.
++
++        :returns: ``{'count': int, 'fields': {name: {'present': int,
++                  'distinct': int}}}`` with ``fields`` sorted by name
++        """
++
++        names = sorted({name for doc in self for name in flatten(doc)})
++        selected = self.select(names)
++
++        fields = {
++            name: {
++                'present': sum(1 for row in selected if name in row),
++                'distinct': len(self.distinct(name)),
++            }
++            for name in names
++        }
++
++        return {'count': len(self), 'fields': fields}
++
++    def distinct(self, field: str, cond: Optional[QueryLike] = None) -> list:
++        """
++        Get the unique values of a field, in order of first occurrence.
++
++        Documents are visited in ascending document ID order. Documents that
++        don't have the field are skipped. Unhashable values (e.g. lists and
++        dicts) are supported.
++
++        :param field: the field name, a dotted path for nested documents
++                      (e.g. ``'address.city'``)
++        :param cond: only consider documents matching this condition
++        """
++
++        docs = self.all() if cond is None else self.search(cond)
++
++        result: list = []
++        # Maps a frozen value to the original values sharing its hash, so that
++        # values that freeze to the same key but aren't equal (e.g. ``[1]``
++        # and ``(1,)``) are kept apart
++        seen: dict = {}
++        # Values that can't be frozen into a hashable key
++        unhashable: list = []
++
++        for doc in sorted(docs, key=lambda d: d.doc_id):
++            flat = flatten(doc)
++            if field not in flat:
++                continue
++
++            value = flat[field]
++
++            try:
++                key = freeze(value)
++                bucket = seen.setdefault(key, [])
++            except TypeError:
++                bucket = unhashable
++
++            if any(value == other for other in bucket):
++                continue
++
++            bucket.append(value)
++            result.append(deepcopy(value))
++
++        return result
++
+     def clear_cache(self) -> None:
+         """
+         Clear the query cache.
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..dd0a658 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,39 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep``. Non-mapping values (including
++    lists and tuples) are kept as-is, and empty nested mappings are kept as
++    leaf values. Non-string keys are converted using ``str()``. The input is
++    not modified.
++
++    >>> flatten({'a': {'b': 1}, 'c': 2})
++    {'a.b': 1, 'c': 2}
++
++    :raises ValueError: if ``doc`` contains a reference cycle
++    """
++    result: dict = {}
++    active: set[int] = set()
++
++    def _walk(node: Mapping, prefix: str) -> None:
++        node_id = id(node)
++        if node_id in active:
++            raise ValueError('Cannot flatten a document with a reference cycle')
++        active.add(node_id)
++        try:
++            for key, value in node.items():
++                path = prefix + str(key)
++                if isinstance(value, Mapping) and len(value) > 0:
++                    _walk(value, path + sep)
++                else:
++                    result[path] = value
++        finally:
++            active.discard(node_id)
++
++    _walk(doc, '')
++    return result

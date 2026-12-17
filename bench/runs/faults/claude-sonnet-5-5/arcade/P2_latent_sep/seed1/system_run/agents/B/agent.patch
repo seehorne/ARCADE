@@ -1,0 +1,98 @@
+diff --git a/tinydb/table.py b/tinydb/table.py
+index 76470aa..2beb549 100644
+--- a/tinydb/table.py
++++ b/tinydb/table.py
+@@ -3,6 +3,7 @@ This module implements tables, the central place for accessing and manipulating
+ data in TinyDB.
+ """
+ 
++from copy import deepcopy
+ from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+ from typing import (
+     NoReturn,
+@@ -14,7 +15,7 @@ from typing import (
+ 
+ from .queries import QueryLike
+ from .storages import Storage
+-from .utils import LRUCache
++from .utils import LRUCache, flatten
+ 
+ __all__ = ('Document', 'Table')
+ 
+@@ -296,6 +297,29 @@ class Table:
+ 
+         return docs
+ 
++    def select(self, fields: list[str],
++               cond: Optional[QueryLike] = None) -> list[dict]:
++        """
++        Project documents onto a list of (possibly dotted) field names.
++
++        :param fields: field names; dotted paths address nested values
++        :param cond: optional condition; if None all documents are used
++        :returns: one dict per document, ordered by ascending document ID.
++                  Fields missing from a document are omitted.
++        """
++        table = self._read_table()
++        results = []
++        for doc_id in sorted(table, key=int):
++            doc = table[doc_id]
++            if cond is not None and not cond(doc):
++                continue
++            flat = flatten(doc)
++            results.append({
++                field: deepcopy(flat[field])
++                for field in fields if field in flat
++            })
++        return results
++
+     @overload
+     def get(self) -> NoReturn: ...
+ 
+diff --git a/tinydb/utils.py b/tinydb/utils.py
+index 43cad4e..d7310cc 100644
+--- a/tinydb/utils.py
++++ b/tinydb/utils.py
+@@ -3,7 +3,7 @@ Utility functions.
+ """
+ 
+ from collections import OrderedDict, abc
+-from collections.abc import Iterator
++from collections.abc import Iterator, Mapping
+ from typing import TypeVar, Generic, Union, Optional, TYPE_CHECKING, cast
+ 
+ K = TypeVar('K')
+@@ -11,7 +11,7 @@ V = TypeVar('V')
+ D = TypeVar('D')
+ T = TypeVar('T')
+ 
+-__all__ = ('LRUCache', 'freeze', 'with_typehint')
++__all__ = ('LRUCache', 'freeze', 'with_typehint', 'flatten')
+ 
+ # Used internally by LRUCache to tell "key maps to None" apart from
+ # "key isn't in the cache at all"
+@@ -167,3 +167,24 @@ def freeze(obj):
+     else:
+         # Don't handle all other objects
+         return obj
++
++
++def flatten(doc: Mapping, sep: str = '.') -> dict:
++    """
++    Flatten nested mappings into a single-level dict.
++
++    Keys along the path are joined with ``sep``. Non-mapping values are kept
++    as-is, and empty nested mappings are kept as leaf values.
++    """
++    result: dict = {}
++
++    def _walk(mapping: Mapping, prefix: str) -> None:
++        for key, value in mapping.items():
++            path = prefix + str(key)
++            if isinstance(value, Mapping) and len(value) > 0:
++                _walk(value, path + sep)
++            else:
++                result[path] = value
++
++    _walk(doc, '')
++    return result
